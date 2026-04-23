@@ -22,7 +22,8 @@ All configuration is driven by environment variables. A `.env` file in the proje
 
 | Variable | Default | Description |
 |---|---|---|
-| `colombo.ftp.port` | `2121` | Port the FTP control connection listens on. Set to `21` in production. |
+| `COLOMBO_FTP_PORT` | `2121` | Port the FTP control connection listens on. Set to `21` in production. |
+| `COLOMBO_FTP_PASSIVE_PORTS` | `60000-60100` | Passive data port range (Apache FTP range expression, e.g. `60000-60009`). One port per expected concurrent upload is sufficient — narrow this when doing port-forwarding on a home router or NAT device. |
 
 ### Security
 
@@ -66,7 +67,8 @@ spring.config.import=optional:file:.env[.properties],optional:file:../.env[.prop
 spring.application.name=colombo
 server.port=${PORT:8080}
 
-colombo.ftp.port=2121
+colombo.ftp.port=${COLOMBO_FTP_PORT:2121}
+colombo.ftp.passive-ports=${COLOMBO_FTP_PASSIVE_PORTS:60000-60100}
 
 # Database
 spring.datasource.url=${DATABASE_URL:${DB_URL:jdbc:postgresql://localhost:5432/colombo}}
@@ -87,4 +89,11 @@ spring.flyway.baseline-version=0
 
 ## Passive Port Range
 
-The FTP passive port range is hard-coded to **60000–60100** in `FtpServerConfig`. Ensure these ports are open on your firewall / security group for data transfers to work.
+The passive port range is set via `COLOMBO_FTP_PASSIVE_PORTS` (default `60000-60100`). You only need **one port per concurrent upload**. If you are behind a home router or NAT, set this to the smallest range you need:
+
+```dotenv
+# Example: supports up to 5 concurrent uploads
+COLOMBO_FTP_PASSIVE_PORTS=60000-60004
+```
+
+Ensure the configured ports are open inbound on your firewall, security group, and forwarded on your router.

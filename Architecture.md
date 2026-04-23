@@ -39,7 +39,7 @@ Wires and starts the embedded Apache FTP Server:
 
 - Creates the shared in-memory `ConcurrentHashMap<String, SessionData>` (session store).
 - Instantiates `ColomboUserManager` and `ColomboFtplet`.
-- Configures the FTP listener port (`colombo.ftp.port`), passive port range (`60000–60100`), and disables anonymous logins.
+- Configures the FTP listener port (`colombo.ftp.port`), passive port range (`colombo.ftp.passive-ports`), and disables anonymous logins.
 - Implements `DisposableBean` to stop the server cleanly on Spring context shutdown.
 
 ### `ColomboUserManager`
@@ -145,4 +145,6 @@ If an S3 upload fails with `ExpiredToken`, `RequestExpired`, or `InvalidToken`, 
 
 ## Passive Mode
 
-The FTP data connection uses passive mode with ports **60000–60100**. Ensure these are open inbound on any firewall or security group when running in production.
+The FTP data connection uses passive mode. The port range is controlled by `colombo.ftp.passive-ports` (default: `60000-60100`). You only need **one port per concurrent upload**, so if you forward traffic through a home router or NAT device, set this to the smallest range that covers your expected concurrency — even a single port works for one active upload at a time.
+
+Ensure the configured ports are open inbound on any firewall or security group.

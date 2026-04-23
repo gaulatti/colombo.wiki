@@ -14,7 +14,7 @@ The `Dockerfile` uses a two-stage build:
 1. **Builder** — `maven:3.9.11-eclipse-temurin-21`: compiles and packages the JAR.
 2. **Runtime** — `eclipse-temurin:21-jre-alpine`: copies only the JAR, keeping the image small.
 
-The container exposes **port 8080** (HTTP/actuator). The FTP port must be mapped separately (see below).
+The container exposes the HTTP/actuator port, the FTP control port, and the passive data port range — all driven by build args (see below).
 
 ### Run the image
 
@@ -23,18 +23,31 @@ make docker-run
 # equivalent: docker run --rm -p 8080:8080 --env-file .env colombo:local
 ```
 
-For production you also need to expose the FTP control port and passive data ports:
+For production, pass all three port variables. The `-p` flags must match the env var values:
 
 ```bash
 docker run --rm \
-  -p 21:21 \
   -p 8080:8080 \
-  -p 60000-60100:60000-60100 \
+  -p 21:21 \
+  -p 60000-60004:60000-60004 \
+  -e PORT=8080 \
+  -e COLOMBO_FTP_PORT=21 \
+  -e COLOMBO_FTP_PASSIVE_PORTS=60000-60004 \
   --env-file .env \
   colombo:latest
 ```
 
-> **Passive ports:** The server uses ports 60000–60100 for passive FTP data connections. All of these must be forwarded from the host and reachable from FTP clients.
+To also align the image's `EXPOSE` metadata, pass the same values as build args:
+
+```bash
+docker build \
+  --build-arg PORT=8080 \
+  --build-arg COLOMBO_FTP_PORT=21 \
+  --build-arg COLOMBO_FTP_PASSIVE_PORTS=60000-60004 \
+  -t colombo:latest .
+```
+
+> **Passive ports:** Set `COLOMBO_FTP_PASSIVE_PORTS` to the smallest range that covers your expected concurrency — one port per concurrent upload. On a home router, forward only the ports in that range.
 
 ### Health check
 
@@ -65,7 +78,9 @@ Workflow file: `.github/workflows/backend-deploy.yml`
 
 | Variable | Recommended Value | Description |
 |---|---|---|
-| `HTTP_PORT` | `8080` | Host port for the HTTP server |
+| `HTTP_PORT` | `8080` | Host port for the HTTP / actuator server |
+| `COLOMBO_FTP_PORT` | `21` | FTP control channel port |
+| `COLOMBO_FTP_PASSIVE_PORTS` | `60000-60100` | FTP passive data port range (narrow to reduce forwarded ports) |
 | `JPA_DDL_AUTO` | `validate` | Hibernate schema validation mode |
 | `FLYWAY_ENABLED` | `true` | Run Flyway migrations on startup |
 | `FLYWAY_BASELINE_ON_MIGRATE` | `true` | Required when first applying Flyway to an existing schema |
@@ -78,8 +93,8 @@ Workflow file: `.github/workflows/backend-deploy.yml`
 
 ## Production Checklist
 
-- [ ] FTP control port (21) open inbound.
-- [ ] Passive ports 60000–60100 open inbound.
+- [ ] `COLOMBO_FTP_PORT` set (default `21`) and that port open inbound / forwarded.
+- [ ] `COLOMBO_FTP_PASSIVE_PORTS` set to the minimum range needed and those ports open inbound / forwarded on router.
 - [ ] HTTP port (8080 or custom) accessible for health checks.
 - [ ] `COLOMBO_MASTER_PASSWORD` set to a strong random value and stored as a secret.
 - [ ] `JPA_DDL_AUTO=validate` (never `create` or `drop` in production).
