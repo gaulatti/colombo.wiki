@@ -37,6 +37,26 @@ docker run --rm \
   colombo:latest
 ```
 
+### Manage tenants from inside the container
+
+The runtime image now includes a built-in `tenants-cli` command (plus `psql`), so you can manage tenants directly from the container shell without `make`.
+
+```bash
+# open an interactive shell in a running container
+docker exec -it colombo-backend bash
+
+# run tenant manager
+tenants-cli
+```
+
+Or run it directly in one step:
+
+```bash
+docker exec -it colombo-backend tenants-cli
+```
+
+`tenants-cli` uses `DATABASE_URL`, `DATABASE_USER`/`DB_USERNAME`, and `DATABASE_PASSWORD` from environment variables already set on the container.
+
 To also align the image's `EXPOSE` metadata, pass the same values as build args:
 
 ```bash
