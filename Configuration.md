@@ -16,7 +16,7 @@ All configuration is driven by environment variables. A `.env` file in the proje
 
 | Variable | Default | Description |
 |---|---|---|
-| `PORT` | `8080` | HTTP management/actuator port. |
+| `PORT` | `8080` | HTTP server port for actuator endpoints and `POST /upload`. |
 
 ### FTP Server
 
@@ -24,6 +24,7 @@ All configuration is driven by environment variables. A `.env` file in the proje
 |---|---|---|
 | `COLOMBO_FTP_PORT` | `2121` | Port the FTP control connection listens on. Set to `21` in production. |
 | `COLOMBO_FTP_PASSIVE_PORTS` | `60000-60100` | Passive data port range (Apache FTP range expression, e.g. `60000-60009`). One port per expected concurrent upload is sufficient — narrow this when doing port-forwarding on a home router or NAT device. |
+| `COLOMBO_FTP_PASSIVE_EXTERNAL_ADDRESS` | _(unset)_ | Optional public IPv4 address to advertise in FTP PASV replies when Colombo is behind NAT or a load balancer. Leave unset for local development. |
 
 ### Security
 
@@ -49,6 +50,9 @@ DATABASE_USER=colombo
 DATABASE_PASSWORD=supersecret
 
 PORT=8080
+COLOMBO_FTP_PORT=2121
+COLOMBO_FTP_PASSIVE_PORTS=60000-60100
+# COLOMBO_FTP_PASSIVE_EXTERNAL_ADDRESS=203.0.113.10
 COLOMBO_MASTER_PASSWORD=change-me-in-production
 
 FLYWAY_ENABLED=true
@@ -69,6 +73,7 @@ server.port=${PORT:8080}
 
 colombo.ftp.port=${COLOMBO_FTP_PORT:2121}
 colombo.ftp.passive-ports=${COLOMBO_FTP_PASSIVE_PORTS:60000-60100}
+colombo.ftp.passive-external-address=${COLOMBO_FTP_PASSIVE_EXTERNAL_ADDRESS:}
 
 # Database
 spring.datasource.url=${DATABASE_URL:${DB_URL:jdbc:postgresql://localhost:5432/colombo}}
@@ -97,3 +102,5 @@ COLOMBO_FTP_PASSIVE_PORTS=60000-60004
 ```
 
 Ensure the configured ports are open inbound on your firewall, security group, and forwarded on your router.
+
+If the FTP server is behind NAT and clients cannot connect to the passive data socket, set `COLOMBO_FTP_PASSIVE_EXTERNAL_ADDRESS` to the public address clients should use.

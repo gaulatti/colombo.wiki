@@ -2,7 +2,7 @@
 
 ## Overview
 
-Colombo is a **stateless-credential, multi-tenant FTP server**. It does not hold long-lived AWS keys. Instead, the CMS issues short-lived STS credentials on every successful FTP login, which Colombo uses exclusively for the duration of that session.
+Colombo is a **stateless-credential, multi-tenant upload gateway**. It accepts uploads through FTP and HTTP, but it does not hold long-lived AWS keys. Instead, the CMS issues short-lived STS credentials when a caller validates credentials, and Colombo uses those credentials only for that upload/session.
 
 ```mermaid
 sequenceDiagram
@@ -10,6 +10,7 @@ sequenceDiagram
     participant UM as ColomboUserManager
     participant CMS as CMS Validation Endpoint
     participant FL as ColomboFtplet
+    participant US as UploadService
     participant S3 as Amazon S3
     participant CB as CMS Photo Callback
 
@@ -20,10 +21,11 @@ sequenceDiagram
 
     C->>FL: STOR filename
     FL->>FL: read SessionData from session map
-    FL->>S3: PutObject (STS credentials)
-    S3-->>FL: 200 OK
-    FL->>CB: POST {assignment_id, s3_url}
-    CB-->>FL: 200 OK
+    FL->>US: processFtpUpload(username, filename, file)
+    US->>S3: PutObject (STS credentials)
+    S3-->>US: 200 OK
+    US->>CB: POST {assignment_id, s3_url}
+    CB-->>US: 200 OK
 ```
 
 ## Components
@@ -41,6 +43,17 @@ Wires and starts the embedded Apache FTP Server:
 - Instantiates `ColomboUserManager` and `ColomboFtplet`.
 - Configures the FTP listener port (`colombo.ftp.port`), passive port range (`colombo.ftp.passive-ports`), and disables anonymous logins.
 - Implements `DisposableBean` to stop the server cleanly on Spring context shutdown.
+
+### `SecurityConfig`
+Configures HTTP security:
+
+- `POST /upload` is permitted without Spring Security authentication because the controller performs CMS credential validation with request headers.
+- `/actuator/**` is permitted for health and metrics exposure; protect it at the network/proxy layer in production.
+- All other HTTP requests require authentication.
+- CSRF is disabled because Colombo exposes stateless API endpoints, not browser session-cookie flows.
+
+### `UploadController`
+HTTP entrypoint for multipart uploads. It validates the caller with the same CMS validation endpoint used by FTP, writes the multipart part to a temporary local file, delegates S3 upload and photo callback work to `UploadService`, and returns the S3 URL plus assignment ID.
 
 ### `ColomboUserManager`
 Implements the Apache FTP `UserManager` interface:
@@ -65,6 +78,16 @@ Extends `DefaultFtplet` to intercept FTP lifecycle events:
 | `afterCommand` (STOR + 2xx) | Secondary upload trigger with default-on-failure (guards against missed `onUploadEnd`). |
 
 Deduplication: a session attribute keyed by `colombo.upload.processed:<argument>` prevents the same `STOR` from being processed twice.
+
+### `UploadService`
+Shared upload implementation used by both FTP and HTTP:
+
+| Method | Behaviour |
+|---|---|
+| `processFtpUpload()` | Looks up the active FTP session, uploads to S3 with refresh-on-expired-credentials, and posts the photo callback. |
+| `uploadToS3()` | Stateless S3 upload using caller-provided `SessionData`; used by the HTTP path after CMS validation. |
+| `postPhotoCallback()` | Notifies the CMS with `assignment_id` and `s3_url`; evicts FTP sessions on callback denial. |
+| `uploadToS3WithRefresh()` | FTP-only helper that refreshes expired STS credentials once and retries the S3 upload. |
 
 ### `SessionData`
 In-memory value object holding the state for one active FTP session:
@@ -98,7 +121,7 @@ JPA entity persisted in the `tenants` table:
 ### `TenantRepository`
 Spring Data JPA repository. Provides `findByFtpUsername(String)` used during FTP auth.
 
-## Upload Flow (detailed)
+## FTP Upload Flow (detailed)
 
 ```mermaid
 sequenceDiagram
@@ -106,6 +129,7 @@ sequenceDiagram
     participant UM as ColomboUserManager
     participant CMS as CMS
     participant FL as ColomboFtplet
+    participant US as UploadService
     participant S3 as Amazon S3
     participant CB as CMS Photo Callback
 
@@ -119,12 +143,43 @@ sequenceDiagram
     C->>FL: STOR filename
     FL->>FL: Look up SessionData
     FL->>FL: Resolve physical file
-    FL->>S3: PutObject (bucket, key, STS creds)
-    S3-->>FL: 200 OK
-    FL->>CB: POST {assignment_id, s3_url}
-    CB-->>FL: 200 OK
+    FL->>US: processFtpUpload(username, filename, file)
+    US->>S3: PutObject (bucket, key, STS creds)
+    S3-->>US: 200 OK
+    US->>CB: POST {assignment_id, s3_url}
+    CB-->>US: 200 OK
     FL->>FL: Mark upload processed
     FL-->>C: 226 Transfer complete
+```
+
+## HTTP Upload Flow
+
+```mermaid
+sequenceDiagram
+    participant H as HTTP Client
+    participant UC as UploadController
+    participant TR as TenantRepository
+    participant UM as ColomboUserManager
+    participant CMS as CMS Validation Endpoint
+    participant US as UploadService
+    participant S3 as Amazon S3
+    participant CB as CMS Photo Callback
+
+    H->>UC: POST /upload multipart + X-Colombo-Username/Password
+    UC->>TR: findByFtpUsername(username)
+    TR-->>UC: Tenant
+    UC->>UM: validateForUpload(tenant, username, password)
+    UM->>CMS: POST {key: password} + X-Colombo-API-Key
+    CMS-->>UM: 200 {assignmentId, upload{STS}}
+    UM-->>UC: SessionData
+    UC->>UC: Write multipart file to temp file
+    UC->>US: uploadToS3(sessionData, username, filename, tempFile)
+    US->>S3: PutObject (bucket, key, STS creds)
+    S3-->>US: 200 OK
+    UC->>US: postPhotoCallback(tenant, assignmentId, s3Url, username)
+    US->>CB: POST {assignment_id, s3_url}
+    CB-->>US: 200 OK
+    UC-->>H: 200 {s3_url, assignment_id}
 ```
 
 ## Credential Refresh
@@ -141,7 +196,9 @@ flowchart TD
     C -->|5xx / network error| H[Return ERROR]
 ```
 
-If an S3 upload fails with `ExpiredToken`, `RequestExpired`, or `InvalidToken`, `ColomboFtplet` calls `ColomboUserManager.refreshSessionFromValidation(username)`. The manager re-posts the stored `validationKey` to the CMS. On success, the session map entry is replaced and the upload is retried once. Denial or retry failure results in session eviction.
+If an FTP S3 upload fails with `ExpiredToken`, `RequestExpired`, or `InvalidToken`, `UploadService` calls `ColomboUserManager.refreshSessionFromValidation(username)`. The manager re-posts the stored `validationKey` to the CMS. On success, the session map entry is replaced and the upload is retried once. Denial or retry failure results in session eviction.
+
+HTTP uploads are stateless per request: the supplied password is validated immediately before upload, so there is no session refresh path for `POST /upload`. If the HTTP S3 upload fails, the request returns `500`.
 
 ## Passive Mode
 

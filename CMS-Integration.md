@@ -1,6 +1,6 @@
 # CMS Integration
 
-Colombo relies on the CMS for two things: **credential validation** at FTP login, and **upload notification** after each file is successfully pushed to S3. Colombo holds no long-lived AWS keys — all credentials are issued per-session by the CMS.
+Colombo relies on the CMS for two things: **credential validation** before upload and **upload notification** after each file is successfully pushed to S3. Colombo holds no long-lived AWS keys — all S3 credentials are issued by the CMS.
 
 ## Tenant Configuration
 
@@ -20,6 +20,7 @@ Each tenant row in Colombo must reference two CMS URLs:
 
 - On FTP `USER` + `PASS` (normal login flow).
 - On credential refresh when an S3 upload fails with expired STS credentials (without requiring a full re-login).
+- On each HTTP `POST /upload` request.
 
 ### Request
 
@@ -62,9 +63,9 @@ All eight fields (`assignmentId` + the seven `upload` fields) are required. A `2
 
 | Scenario | Colombo behaviour |
 |---|---|
-| HTTP 4xx | Login rejected (credentials invalid/unknown) |
-| HTTP 5xx or network error | Login rejected (upstream failure) |
-| `200` with missing/invalid fields | Login rejected |
+| HTTP 4xx | Login/request rejected (credentials invalid/unknown) |
+| HTTP 5xx or network error | Login/request rejected (upstream failure) |
+| `200` with missing/invalid fields | Login/request rejected |
 
 ---
 
@@ -72,7 +73,7 @@ All eight fields (`assignmentId` + the seven `upload` fields) are required. A `2
 
 ### When it is called
 
-After each file is successfully written to S3 via `STOR`.
+After each file is successfully written to S3 through FTP `STOR` or HTTP `POST /upload`.
 
 ### Request
 
@@ -113,6 +114,51 @@ The CMS must therefore treat the refresh call identically to the initial login c
 
 ---
 
+## HTTP Upload Endpoint
+
+Colombo also exposes a stateless HTTP upload endpoint for clients that cannot or should not use FTP.
+
+### Request
+
+```
+POST /upload
+Content-Type: multipart/form-data
+X-Colombo-Username: <ftp_username>
+X-Colombo-Password: <cms credential key>
+
+file=<binary file part>
+```
+
+`X-Colombo-Username` is matched against `tenants.ftp_username`. `X-Colombo-Password` is sent to the tenant's `validation_endpoint` as `{ "key": "<password>" }`, using the same CMS validation contract as FTP login.
+
+### Success Response — `200 OK`
+
+```json
+{
+  "s3_url": "s3://tenant-upload-bucket/assignments/abc-123/photo.jpg",
+  "assignment_id": "abc-123"
+}
+```
+
+### Error Responses
+
+| Scenario | Response |
+|---|---|
+| Missing/blank `X-Colombo-Username` | `400 Bad Request` |
+| Missing or empty `file` part | `400 Bad Request` |
+| Unknown tenant username | `404 Not Found` |
+| CMS rejects credentials or returns invalid validation data | `401 Unauthorized` |
+| Temp-file write, S3 upload, or photo-callback failure | `500 Internal Server Error` |
+
+### Security Notes
+
+- The endpoint is intentionally permitted by Spring Security; it performs its own CMS credential validation through `ColomboUserManager.validateForUpload()`.
+- The master-password bypass does **not** apply to HTTP uploads. HTTP clients must present real CMS credentials.
+- CSRF is disabled because this is a stateless API endpoint authenticated by custom request headers, not browser cookies.
+- Use HTTPS in production; the password header is sensitive.
+
+---
+
 ## Master Password Support Mode
 
 Colombo supports an owner-only bypass for support operations.
@@ -120,7 +166,7 @@ Colombo supports an owner-only bypass for support operations.
 | Config key | `COLOMBO_MASTER_PASSWORD` (legacy fallback: `COLOMBO_DEV_PASSWORD`) |
 |---|---|
 | **Effect** | When the FTP password matches this value, the CMS `validation_endpoint` is **not** called. A synthetic support session is created with a placeholder assignment ID. |
-| **Scope** | Bypasses validation only. The `photo_endpoint` callback is still called after every upload. |
+| **Scope** | FTP only. Bypasses validation only. The `photo_endpoint` callback is still called after every upload. |
 | **Warning** | If the CMS is unreachable, uploads may still fail at the callback step. |
 
 Keep this value secret and rotate it periodically. Store it as an environment secret — never in source control.
@@ -134,7 +180,7 @@ Keep this value secret and rotate it periodically. Store it as an environment se
 - [ ] Validate `X-Colombo-API-Key` strictly per tenant; reject unknown or mismatched keys.
 - [ ] Return `assignmentId` + all seven `upload` fields on successful validation.
 - [ ] Issue **short-lived, least-privilege** STS credentials scoped to the assignment key prefix.
-- [ ] Keep `validation_endpoint` latency low — it runs inline with FTP login.
+- [ ] Keep `validation_endpoint` latency low — it runs inline with FTP login and HTTP upload requests.
 - [ ] Use HTTPS for both endpoints in production.
 - [ ] Monitor the `photo_endpoint` — failures block upload completion in Colombo.
 

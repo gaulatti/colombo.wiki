@@ -2,7 +2,7 @@
 
 Welcome to the official Colombo documentation.
 
-Colombo is a **multi-tenant FTP server** built on Spring Boot and Apache FTP Server. It authenticates users via external CMS-issued credentials, and after a successful upload it pushes files to Amazon S3 and notifies the CMS via a photo-callback webhook. There is no static credential storage — every session is credential-less until the CMS grants it.
+Colombo is a **multi-tenant upload gateway** built on Spring Boot and Apache FTP Server. It accepts uploads through FTP or the HTTP `POST /upload` endpoint, authenticates users via external CMS-issued credentials, pushes files to Amazon S3, and notifies the CMS via a photo-callback webhook. There is no static credential storage — every upload is credential-less until the CMS grants temporary S3 access.
 
 ## Table of Contents
 
@@ -32,7 +32,7 @@ make dev
 make run
 ```
 
-The FTP server starts on port **2121** in development (`colombo.ftp.port=2121`) and the HTTP management server on port **8080** by default.
+The FTP server starts on port **2121** in development (`colombo.ftp.port=2121`) and the HTTP server on port **8080** by default. The HTTP server exposes both actuator endpoints and `POST /upload`.
 
 ## Project Layout
 
@@ -42,16 +42,21 @@ colombo/
 │   ├── ColomboApplication.java          # Spring Boot entry point
 │   ├── config/
 │   │   ├── AppConfig.java               # RestTemplate bean
-│   │   └── FtpServerConfig.java         # FTP server bootstrap & lifecycle
+│   │   ├── FtpServerConfig.java         # FTP server bootstrap & lifecycle
+│   │   └── SecurityConfig.java          # HTTP security rules for /upload + actuator
+│   ├── controller/
+│   │   └── UploadController.java        # HTTP multipart upload endpoint
 │   ├── ftp/
-│   │   ├── ColomboFtplet.java           # FTP lifecycle interceptor (upload → S3 → callback)
+│   │   ├── ColomboFtplet.java           # FTP lifecycle interceptor
 │   │   ├── ColomboUserManager.java      # FTP UserManager (CMS-backed auth)
 │   │   ├── SessionData.java             # Per-session state (tenant + credentials)
 │   │   └── SessionUploadCredentials.java # AWS STS credential holder
 │   ├── model/
 │   │   └── Tenant.java                  # JPA entity
-│   └── repository/
-│       └── TenantRepository.java        # Spring Data repository
+│   ├── repository/
+│   │   └── TenantRepository.java        # Spring Data repository
+│   └── service/
+│       └── UploadService.java           # Shared S3 upload + photo-callback logic
 ├── src/main/resources/
 │   ├── application.properties
 │   └── db/migration/V1__init.sql        # Flyway baseline schema
