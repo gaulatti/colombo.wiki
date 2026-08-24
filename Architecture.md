@@ -48,7 +48,9 @@ Wires and starts the embedded Apache FTP Server:
 Configures HTTP security:
 
 - `POST /upload` is permitted without Spring Security authentication because the controller performs CMS credential validation with request headers.
-- `/actuator/**` is permitted for health and metrics exposure; protect it at the network/proxy layer in production.
+- `/actuator/health` is public for infrastructure probes.
+- `/actuator/prometheus` requires the dedicated constant-time bearer-token filter and must also remain private at the network/proxy layer.
+- Other actuator endpoints are not exposed or publicly permitted.
 - All other HTTP requests require authentication.
 - CSRF is disabled because Colombo exposes stateless API endpoints, not browser session-cookie flows.
 
@@ -88,6 +90,16 @@ Shared upload implementation used by both FTP and HTTP:
 | `uploadToS3()` | Stateless S3 upload using caller-provided `SessionData`; used by the HTTP path after CMS validation. |
 | `postPhotoCallback()` | Notifies the CMS with `assignment_id` and `s3_url`; evicts FTP sessions on callback denial. |
 | `uploadToS3WithRefresh()` | FTP-only helper that refreshes expired STS credentials once and retries the S3 upload. |
+
+### `ColomboMetrics`
+
+Owns the Prometheus contract for service/build identity, active FTP sessions,
+authentication outcomes, FTP connection lifecycle, asynchronous queue depth and
+active workers, upload lifecycle, S3/CMS dependency durations, and retry
+outcomes. The label vocabulary is restricted to controlled internal values; it
+never includes usernames, assignment IDs, filenames, buckets, URLs, or exception
+text. Standard JVM, process, and normalized HTTP metrics come from Spring Boot
+Actuator and Micrometer.
 
 ### `SessionData`
 In-memory value object holding the state for one active FTP session:

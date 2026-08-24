@@ -43,6 +43,7 @@ colombo/
 │   ├── config/
 │   │   ├── AppConfig.java               # RestTemplate bean
 │   │   ├── FtpServerConfig.java         # FTP server bootstrap & lifecycle
+│   │   ├── MetricsTokenFilter.java      # Dedicated Prometheus bearer-token guard
 │   │   └── SecurityConfig.java          # HTTP security rules for /upload + actuator
 │   ├── controller/
 │   │   └── UploadController.java        # HTTP multipart upload endpoint
@@ -55,6 +56,8 @@ colombo/
 │   │   └── Tenant.java                  # JPA entity
 │   ├── repository/
 │   │   └── TenantRepository.java        # Spring Data repository
+│   ├── observability/
+│   │   └── ColomboMetrics.java          # Bounded Prometheus domain metrics
 │   └── service/
 │       └── UploadService.java           # Shared S3 upload + photo-callback logic
 ├── src/main/resources/

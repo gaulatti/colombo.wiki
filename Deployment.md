@@ -93,6 +93,7 @@ Workflow file: `.github/workflows/backend-deploy.yml`
 | `DATABASE_URL`      | Production JDBC connection URL                              |
 | `DATABASE_USER`     | Production database username                                |
 | `DATABASE_PASSWORD` | Production database password                                |
+| `COLOMBO_METRICS_TOKEN` | Random dedicated bearer token of at least 16 characters for Prometheus scrapes |
 
 ### Required Repository Variables
 
@@ -111,6 +112,31 @@ Workflow file: `.github/workflows/backend-deploy.yml`
 1. Build and test the JAR.
 2. Build and push the Docker image to GHCR.
 3. SSH into `DEPLOY_HOST` and pull + restart the container.
+
+Pull requests additionally start the packaged application against PostgreSQL,
+verify anonymous metrics access returns `401`, perform an authenticated scrape,
+assert the required service/domain families and privacy boundary, and validate
+the exposition with `promtool check metrics`.
+
+## Prometheus scrape
+
+Configure Prometheus with the same dedicated token stored in
+`COLOMBO_METRICS_TOKEN`:
+
+```yaml
+scrape_configs:
+  - job_name: colombo
+    metrics_path: /actuator/prometheus
+    authorization:
+      type: Bearer
+      credentials: replace-with-secret
+    static_configs:
+      - targets: ['colombo.example.com:8080']
+```
+
+The endpoint must remain private at the network edge as well as token-protected.
+The token is runtime-only; it is never baked into the image. The image embeds
+the Git SHA as `COLOMBO_BUILD_VERSION` for `colombo_build_identity`.
 
 ### Runtime networking mode
 
@@ -146,6 +172,8 @@ Also disable FTP protocol helpers when available:
 - [ ] `COLOMBO_FTP_PASSIVE_EXTERNAL_ADDRESS` is set **or** `DEPLOY_HOST` resolves to current public IPv4.
 - [ ] HTTP port (8080 or custom) accessible for health checks.
 - [ ] `COLOMBO_MASTER_PASSWORD` set to a strong random value and stored as a secret.
+- [ ] `COLOMBO_METRICS_TOKEN` set to an independent random value of at least 16 characters and stored as a secret.
+- [ ] Anonymous `/actuator/prometheus` returns `401` and an authenticated scrape passes `promtool check metrics`.
 - [ ] `JPA_DDL_AUTO=validate` (never `create` or `drop` in production).
 - [ ] `FLYWAY_ENABLED=true`.
 - [ ] PostgreSQL using a dedicated user with minimal privileges (no superuser).

@@ -31,6 +31,8 @@ All configuration is driven by environment variables. A `.env` file in the proje
 | Variable | Default | Description |
 |---|---|---|
 | `COLOMBO_MASTER_PASSWORD` | _(unset)_ | Owner-only bypass password. When set and matched, skips CMS validation and creates a synthetic support session. Also accepted as `COLOMBO_DEV_PASSWORD` (legacy). See [CMS Integration → Master Password](CMS-Integration#master-password-support-mode). |
+| `COLOMBO_METRICS_TOKEN` | _(required)_ | Dedicated bearer token for `GET /actuator/prometheus`; must contain at least 16 characters. Do not reuse a user or CMS credential. |
+| `COLOMBO_BUILD_VERSION` | `development` | Immutable build identifier exported by `colombo_service_info`; production images use the Git commit SHA. |
 
 ### Schema Management (Flyway)
 
@@ -54,6 +56,7 @@ COLOMBO_FTP_PORT=2121
 COLOMBO_FTP_PASSIVE_PORTS=60000-60100
 # COLOMBO_FTP_PASSIVE_EXTERNAL_ADDRESS=203.0.113.10
 COLOMBO_MASTER_PASSWORD=change-me-in-production
+COLOMBO_METRICS_TOKEN=replace-with-at-least-16-random-characters
 
 FLYWAY_ENABLED=true
 FLYWAY_BASELINE_ON_MIGRATE=false
@@ -74,6 +77,12 @@ server.port=${PORT:8080}
 colombo.ftp.port=${COLOMBO_FTP_PORT:2121}
 colombo.ftp.passive-ports=${COLOMBO_FTP_PASSIVE_PORTS:60000-60100}
 colombo.ftp.passive-external-address=${COLOMBO_FTP_PASSIVE_EXTERNAL_ADDRESS:}
+colombo.metrics.token=${COLOMBO_METRICS_TOKEN:}
+colombo.build.version=${COLOMBO_BUILD_VERSION:development}
+
+management.endpoints.web.exposure.include=health,prometheus
+management.endpoint.health.show-details=never
+management.metrics.tags.application=colombo
 
 # Database
 spring.datasource.url=${DATABASE_URL:${DB_URL:jdbc:postgresql://localhost:5432/colombo}}
