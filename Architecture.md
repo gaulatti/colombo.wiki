@@ -1,219 +1,58 @@
 # Architecture
 
-## Overview
+## Runtime
 
-Colombo is a **stateless-credential, multi-tenant upload gateway**. It accepts uploads through FTP and HTTP, but it does not hold long-lived AWS keys. Instead, the CMS issues short-lived STS credentials when a caller validates credentials, and Colombo uses those credentials only for that upload/session.
+Colombo v2 is one Tokio process with these modules:
 
-```mermaid
-sequenceDiagram
-    participant C as FTP Client
-    participant UM as ColomboUserManager
-    participant CMS as CMS Validation Endpoint
-    participant FL as ColomboFtplet
-    participant US as UploadService
-    participant S3 as Amazon S3
-    participant CB as CMS Photo Callback
+| Module | Responsibility |
+| --- | --- |
+| Axum HTTP | `/`, `POST /upload`, health, protected Prometheus exposition |
+| libunftp | FTP and optional explicit FTPS control/data channels |
+| SQLx | Tenant lookup and embedded PostgreSQL migrations |
+| CMS client | Credential validation, sequence allocation, photo callback |
+| Upload service | S3 delivery, one-time credential refresh, asynchronous orchestration |
+| Naming renderer | Versioned CMS-owned naming policy and EXIF capture time |
 
-    C->>UM: USER + PASS (FTP)
-    UM->>CMS: POST {key}
-    CMS-->>UM: {assignmentId, upload{STS}}
-    UM->>UM: store SessionData (keyed by ftpUsername)
+Each authenticated FTP connection owns an isolated session handle. Concurrent connections using the same username cannot overwrite one another's assignment or temporary S3 credentials.
 
-    C->>FL: STOR filename
-    FL->>FL: read SessionData from session map
-    FL->>US: processFtpUpload(username, filename, file)
-    US->>S3: PutObject (STS credentials)
-    S3-->>US: 200 OK
-    US->>CB: POST {assignment_id, s3_url}
-    CB-->>US: 200 OK
-```
-
-## Components
-
-### `ColomboApplication`
-Spring Boot entry point. Bootstraps the application context.
-
-### `AppConfig`
-Declares the shared `RestTemplate` bean used for all outbound HTTP calls.
-
-### `FtpServerConfig`
-Wires and starts the embedded Apache FTP Server:
-
-- Creates the shared in-memory `ConcurrentHashMap<String, SessionData>` (session store).
-- Instantiates `ColomboUserManager` and `ColomboFtplet`.
-- Configures the FTP listener port (`colombo.ftp.port`), passive port range (`colombo.ftp.passive-ports`), and disables anonymous logins.
-- Implements `DisposableBean` to stop the server cleanly on Spring context shutdown.
-
-### `SecurityConfig`
-Configures HTTP security:
-
-- `POST /upload` is permitted without Spring Security authentication because the controller performs CMS credential validation with request headers.
-- `/actuator/health` is public for infrastructure probes.
-- `/actuator/prometheus` requires the dedicated constant-time bearer-token filter and must also remain private at the network/proxy layer.
-- Other actuator endpoints are not exposed or publicly permitted.
-- All other HTTP requests require authentication.
-- CSRF is disabled because Colombo exposes stateless API endpoints, not browser session-cookie flows.
-
-### `UploadController`
-HTTP entrypoint for multipart uploads. It validates the caller with the same CMS validation endpoint used by FTP, writes the multipart part to a temporary local file, delegates S3 upload and photo callback work to `UploadService`, and returns the S3 URL plus assignment ID.
-
-### `ColomboUserManager`
-Implements the Apache FTP `UserManager` interface:
-
-| Method | Behaviour |
-|---|---|
-| `authenticate()` | Posts the FTP password to the CMS validation endpoint; stores `SessionData` on success. Supports master-password bypass. |
-| `getUserByName()` | Resolves tenant by FTP username from the database. |
-| `doesExist()` | Checks tenant existence in the database. |
-| `delete()` / `save()` | No-ops required by the interface; lifecycle is managed by the CMS. |
-| `refreshSessionFromValidation()` | Re-validates using the stored validation key; replaces credentials in the session map without requiring re-login. |
-| `evictSession()` | Removes a session from the map (called on S3 denial or callback rejection). |
-
-### `ColomboFtplet`
-Extends `DefaultFtplet` to intercept FTP lifecycle events:
-
-| Event | Action |
-|---|---|
-| `onConnect` / `onDisconnect` | Log connection events. |
-| `beforeCommand` / `afterCommand` | Debug-log every FTP command and reply. |
-| `onUploadEnd` | Triggers upload processing (S3 + callback) with disconnect-on-failure. |
-| `afterCommand` (STOR + 2xx) | Secondary upload trigger with default-on-failure (guards against missed `onUploadEnd`). |
-
-Deduplication: a session attribute keyed by `colombo.upload.processed:<argument>` prevents the same `STOR` from being processed twice.
-
-### `UploadService`
-Shared upload implementation used by both FTP and HTTP:
-
-| Method | Behaviour |
-|---|---|
-| `processFtpUpload()` | Looks up the active FTP session, uploads to S3 with refresh-on-expired-credentials, and posts the photo callback. |
-| `uploadToS3()` | Stateless S3 upload using caller-provided `SessionData`; used by the HTTP path after CMS validation. |
-| `postPhotoCallback()` | Notifies the CMS with `assignment_id` and `s3_url`; evicts FTP sessions on callback denial. |
-| `uploadToS3WithRefresh()` | FTP-only helper that refreshes expired STS credentials once and retries the S3 upload. |
-
-### `ColomboMetrics`
-
-Owns the Prometheus contract for service/build identity, active FTP sessions,
-authentication outcomes, FTP connection lifecycle, asynchronous queue depth and
-active workers, upload lifecycle, S3/CMS dependency durations, and retry
-outcomes. The label vocabulary is restricted to controlled internal values; it
-never includes usernames, assignment IDs, filenames, buckets, URLs, or exception
-text. Standard JVM, process, and normalized HTTP metrics come from Spring Boot
-Actuator and Micrometer.
-
-### `SessionData`
-In-memory value object holding the state for one active FTP session:
-
-| Field | Description |
-|---|---|
-| `tenant` | The resolved `Tenant` entity |
-| `assignmentId` | CMS-issued assignment identifier for this login |
-| `uploadCredentials` | AWS STS credentials (`SessionUploadCredentials`) |
-| `validationKey` | The FTP password retained for credential refresh |
-
-### `SessionUploadCredentials`
-Holds the temporary AWS credentials returned by the CMS:
-
-`accessKeyId` · `secretAccessKey` · `sessionToken` · `region` · `bucket` · `keyPrefix` · `expiresAt`
-
-`isValid()` returns `true` only when all seven fields are non-blank.
-
-### `Tenant`
-JPA entity persisted in the `tenants` table:
-
-| Column | Description |
-|---|---|
-| `id` | Auto-increment primary key |
-| `name` | Human-readable display name (unique) |
-| `ftp_username` | FTP login name (unique) |
-| `api_key` | Secret sent as `X-Colombo-API-Key` on every CMS call |
-| `validation_endpoint` | URL to POST credentials for authentication |
-| `photo_endpoint` | URL to POST upload notifications |
-
-### `TenantRepository`
-Spring Data JPA repository. Provides `findByFtpUsername(String)` used during FTP auth.
-
-## FTP Upload Flow (detailed)
+## Acceptance boundary
 
 ```mermaid
 sequenceDiagram
-    participant C as FTP Client
-    participant UM as ColomboUserManager
-    participant CMS as CMS
-    participant FL as ColomboFtplet
-    participant US as UploadService
-    participant S3 as Amazon S3
-    participant CB as CMS Photo Callback
-
-    C->>UM: USER ftpUsername
-    C->>UM: PASS password
-    UM->>CMS: POST {key: password} + X-Colombo-API-Key
-    CMS-->>UM: 200 {assignmentId, upload{accessKeyId, secretAccessKey, sessionToken, ...}}
-    UM->>UM: SessionData stored in session map
-    UM-->>C: 230 Login successful
-
-    C->>FL: STOR filename
-    FL->>FL: Look up SessionData
-    FL->>FL: Resolve physical file
-    FL->>US: processFtpUpload(username, filename, file)
-    US->>S3: PutObject (bucket, key, STS creds)
-    S3-->>US: 200 OK
-    US->>CB: POST {assignment_id, s3_url}
-    CB-->>US: 200 OK
-    FL->>FL: Mark upload processed
-    FL-->>C: 226 Transfer complete
+    participant Client
+    participant Colombo
+    participant CMS
+    participant Disk as Local disk
+    participant S3
+    Client->>Colombo: FTP login or HTTP headers
+    Colombo->>CMS: POST validation key
+    CMS-->>Colombo: assignment + temporary S3 credentials
+    Client->>Colombo: file body
+    Colombo->>Disk: complete local write
+    Colombo-->>Client: FTP 226 or HTTP 202
+    Colombo->>S3: PutObject asynchronously
+    S3-->>Colombo: success
+    Colombo->>CMS: photo callback asynchronously
 ```
 
-## HTTP Upload Flow
+The client acknowledgement means local acceptance, not durable S3 delivery. This is the same externally visible behavior as v1. S3 work is limited to eight active operations and callbacks to four; queued Tokio tasks preserve fast client acknowledgements. HTTP temporary files are deleted after the S3 attempt. FTP files remain available in the shared temporary FTP filesystem.
 
-```mermaid
-sequenceDiagram
-    participant H as HTTP Client
-    participant UC as UploadController
-    participant TR as TenantRepository
-    participant UM as ColomboUserManager
-    participant CMS as CMS Validation Endpoint
-    participant US as UploadService
-    participant S3 as Amazon S3
-    participant CB as CMS Photo Callback
+## Failure behavior
 
-    H->>UC: POST /upload multipart + X-Colombo-Username/Password
-    UC->>TR: findByFtpUsername(username)
-    TR-->>UC: Tenant
-    UC->>UM: validateForUpload(tenant, username, password)
-    UM->>CMS: POST {key: password} + X-Colombo-API-Key
-    CMS-->>UM: 200 {assignmentId, upload{STS}}
-    UM-->>UC: SessionData
-    UC->>UC: Write multipart file to temp file
-    UC->>US: uploadToS3(sessionData, username, filename, tempFile)
-    US->>S3: PutObject (bucket, key, STS creds)
-    S3-->>US: 200 OK
-    UC->>US: postPhotoCallback(tenant, assignmentId, s3Url, username)
-    US->>CB: POST {assignment_id, s3_url}
-    CB-->>US: 200 OK
-    UC-->>H: 200 {s3_url, assignment_id}
-```
+- FTP S3 `ExpiredToken`, `RequestExpired`, or `InvalidToken`: revalidate the connection's stored key once and retry.
+- S3 denial or failed refresh: invalidate that FTP connection's session.
+- Callback 4xx: invalidate the FTP session; HTTP has no persistent session to invalidate.
+- Other background failures: record/log the failure after the client has already received `226` or `202`.
+- Missing or malformed startup configuration fails explicitly. No production credentials are logged.
 
-## Credential Refresh
+## Persistence
 
-```mermaid
-flowchart TD
-    A[S3 PutObject] -->|ExpiredToken / InvalidToken| B[refreshSessionFromValidation]
-    B --> C[POST validationKey to CMS]
-    C -->|200 + new STS creds| D[Replace SessionData in map]
-    D --> E[Retry S3 PutObject]
-    E -->|Success| F[Continue → photo callback]
-    E -->|Failure| G[Evict session]
-    C -->|4xx Denied| G
-    C -->|5xx / network error| H[Return ERROR]
-```
+Only tenant registration is persisted in PostgreSQL. Upload jobs and FTP sessions are in memory, matching v1. Amazon S3 remains the object store. The rewrite adds no GCP dependency and no second application service.
 
-If an FTP S3 upload fails with `ExpiredToken`, `RequestExpired`, or `InvalidToken`, `UploadService` calls `ColomboUserManager.refreshSessionFromValidation(username)`. The manager re-posts the stored `validationKey` to the CMS. On success, the session map entry is replaced and the upload is retried once. Denial or retry failure results in session eviction.
+## Observability
 
-HTTP uploads are stateless per request: the supplied password is validated immediately before upload, so there is no session refresh path for `POST /upload`. If the HTTP S3 upload fails, the request returns `500`.
+The protected Prometheus scrape preserves the v1 domain contract: `colombo_build_identity`, `colombo_ftp_sessions_active`, both upload queue gauges, authentication and FTP lifecycle counters, upload outcomes, CMS/S3 duration histograms, and retry outcomes. Controlled labels retain the established `source`, `stage`, `queue`, `dependency`, `operation`, `result`, and `event` vocabulary. They never contain usernames, assignment IDs, filenames, buckets, URLs, or exception text. Rust replaces JVM/process collector details; consumers should use the Colombo-owned families for service alerts and capacity decisions.
 
-## Passive Mode
+## Runtime profile
 
-The FTP data connection uses passive mode. The port range is controlled by `colombo.ftp.passive-ports` (default: `60000-60100`). You only need **one port per concurrent upload**, so if you forward traffic through a home router or NAT device, set this to the smallest range that covers your expected concurrency — even a single port works for one active upload at a time.
-
-Ensure the configured ports are open inbound on any firewall or security group.
+The migration benchmark used identical one-CPU, 512 MiB Docker limits and empty-schema startup for both implementations. Three-run medians were 18.5 MB versus 148.5 MB for the runtime image, 255 ms versus 9.94 s to become healthy, and 1.281 MiB versus 235.6 MiB at idle for Rust v2 versus Java v1. Rust handled 18.41 times the HTTP root throughput and 4.23 times the FTP connection churn. These figures measure listener/runtime overhead rather than external CMS or S3 latency.
