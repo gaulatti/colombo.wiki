@@ -12,6 +12,12 @@ Colombo loads the repository `.env` and then `../.env` when present. Explicit pr
 | `COLOMBO_FTP_PASSIVE_PORTS` | `60000-60100` | Inclusive passive data range |
 | `COLOMBO_FTP_PASSIVE_EXTERNAL_ADDRESS` | unset | IP or DNS name advertised to passive clients |
 
+Colombo prebinds the configured passive range. The host firewall, router/NAT,
+and container port publication must expose that same inclusive range. A new
+`PASV` or `EPSV` command on an existing control session supersedes the prior
+waiting endpoint, preventing persistent camera clients from accumulating stale
+five-minute data channels.
+
 ## PostgreSQL
 
 | Variable | Default | Legacy fallback |
@@ -32,6 +38,10 @@ Both JDBC-prefixed and ordinary PostgreSQL URLs are accepted by the application.
 | `COLOMBO_BUILD_VERSION` | `development` | Build identity metric label; deployment supplies the Git SHA |
 
 If the metrics token is absent, `/actuator/prometheus` always returns `401`. Health remains public and does not disclose details.
+
+The tenant administration CLI displays stored API keys only as `[configured]`
+or `[missing]`. It reveals a key only at creation or explicit rotation, when the
+operator must capture the newly generated value.
 
 ## Explicit FTPS
 

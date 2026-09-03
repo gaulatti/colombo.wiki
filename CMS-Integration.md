@@ -14,7 +14,7 @@ Content-Type: application/json
 
 Success is any 2xx response containing a nonblank `assignmentId` and all seven nonblank upload fields: `accessKeyId`, `secretAccessKey`, `sessionToken`, `region`, `bucket`, `keyPrefix`, and `expiresAt`. A 4xx is denial; network/5xx is an upstream error. Either rejects client authentication.
 
-An optional `namingPolicy` must itself be valid and requires a nonblank `sequenceEndpoint`. Policy version 1 supports literal segments and these placeholders: `assignmentSlug`, `assignmentKey`, `originalStem`, `originalExtension`, `capturedDate`, `capturedTime`, `uploadedDate`, `uploadedTime`, and `sequence`. Invalid or unsafe generated paths fail closed.
+An optional `namingPolicy` must itself be valid and requires a nonblank `sequenceEndpoint`. Colombo resolves a relative sequence endpoint against the configured validation endpoint, while an absolute endpoint remains authoritative. The CMS must return the route actually exposed by its deployed application; Colombo does not invent or rewrite route prefixes. Policy version 1 supports literal segments and these placeholders: `assignmentSlug`, `assignmentKey`, `originalStem`, `originalExtension`, `capturedDate`, `capturedTime`, `uploadedDate`, `uploadedTime`, and `sequence`. Invalid or unsafe generated paths fail closed.
 
 ## HTTP acceptance
 
