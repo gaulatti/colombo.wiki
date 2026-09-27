@@ -37,6 +37,8 @@ sequenceDiagram
 
 The client acknowledgement means local acceptance, not durable S3 delivery. This is the same externally visible behavior as v1. S3 work is limited to eight active operations and callbacks to four; queued Tokio tasks preserve fast client acknowledgements. HTTP temporary files are deleted after the S3 attempt. FTP files remain available in the shared temporary FTP filesystem.
 
+The upload scheduler checks only pending operations for due retries each second. A full spool scan runs at startup and every minute to discover work from another process, apply receipt retention, and refresh spool and queue gauges. Workers update their pending entries when a job changes state, so local retries keep their one-second scheduling precision. Terminal receipts stay readable through the receipt endpoint until their retention deadline; cleanup can occur within the following minute.
+
 ## Failure behavior
 
 - FTP S3 `ExpiredToken`, `RequestExpired`, or `InvalidToken`: revalidate the connection's stored key once and retry.
@@ -52,6 +54,8 @@ Only tenant registration is persisted in PostgreSQL. Upload jobs and FTP session
 ## Observability
 
 The protected Prometheus scrape preserves the v1 domain contract: `colombo_build_identity`, `colombo_ftp_sessions_active`, both upload queue gauges, authentication and FTP lifecycle counters, upload outcomes, CMS/S3 duration histograms, and retry outcomes. Controlled labels retain the established `source`, `stage`, `queue`, `dependency`, `operation`, `result`, and `event` vocabulary. They never contain usernames, assignment IDs, filenames, buckets, URLs, or exception text. Rust replaces JVM/process collector details; consumers should use the Colombo-owned families for service alerts and capacity decisions.
+
+Spool operation counts, oldest ages, and queue depth gauges refresh once per minute. Event and retry counters continue to update when operations occur.
 
 ## Runtime profile
 
