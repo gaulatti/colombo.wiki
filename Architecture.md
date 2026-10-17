@@ -55,6 +55,8 @@ Tenant registration is persisted in PostgreSQL. Upload operations, retry budgets
 
 The protected Prometheus scrape preserves the v1 domain contract: `colombo_build_identity`, `colombo_ftp_sessions_active`, both upload queue gauges, authentication and FTP lifecycle counters, upload outcomes, CMS/S3 duration histograms, and retry outcomes. Controlled labels retain the established `source`, `stage`, `queue`, `dependency`, `operation`, `result`, and `event` vocabulary. They never contain usernames, assignment IDs, filenames, buckets, URLs, or exception text. Rust replaces JVM/process collector details; consumers should use the Colombo-owned families for service alerts and capacity decisions.
 
+CMS sequence allocation records exactly one dependency duration outcome after the allocation completes. Connection failures, truncated response bodies, unsuccessful HTTP statuses, and invalid sequence payloads use `dependency="cms"`, `operation="sequence"`, and `result="error"`; only a complete valid positive sequence is a success. This follows the validation failure accounting and prevents a successful response header from masking a failed allocation.
+
 Spool operation counts, oldest ages, and queue depth gauges refresh once per minute. Event and retry counters continue to update when operations occur.
 
 ## Runtime profile
