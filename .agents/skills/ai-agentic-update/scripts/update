@@ -2,14 +2,222 @@
 
 set -euo pipefail
 
-readonly CANONICAL_REMOTE='git@github.com:gaulatti/agentic-coding.git'
+readonly CANONICAL_REMOTE='git@github.com:gaulatti/bastille.git'
 
 TARGET_REPOSITORY=''
-REFERENCE_REPOSITORY="${AI_AGENTIC_CODING_REPOSITORY:-}"
+REFERENCE_REPOSITORY="${BASTILLE_REPOSITORY:-}"
 FETCH='true'
 
 usage() {
   printf '%s\n' 'Usage: update [--repository PATH] [--reference-repository PATH] [--no-fetch]'
+}
+
+wiki_remote_from_origin() {
+  local origin_url="$1"
+  if [[ "${origin_url}" == *.git ]]; then
+    printf '%s.wiki.git\n' "${origin_url%.git}"
+  else
+    printf '%s.wiki.git\n' "${origin_url}"
+  fi
+}
+
+github_slug_from_url() {
+  local url="$1"
+  local slug=''
+  local owner=''
+  local repo=''
+  case "${url}" in
+    git@github.com:*)
+      slug="${url#git@github.com:}"
+      ;;
+    git@github.com/*)
+      slug="${url#git@github.com/}"
+      ;;
+    ssh://git@github.com:*)
+      slug="${url#ssh://git@github.com:}"
+      ;;
+    ssh://git@github.com/*)
+      slug="${url#ssh://git@github.com/}"
+      ;;
+    https://github.com/*)
+      slug="${url#https://github.com/}"
+      ;;
+    http://github.com/*)
+      slug="${url#http://github.com/}"
+      ;;
+    *)
+      return 0
+      ;;
+  esac
+  slug="${slug#/}"
+  slug="${slug%/}"
+  slug="${slug%.git}"
+  owner="${slug%%/*}"
+  repo="${slug#*/}"
+  repo="${repo%%/*}"
+  if [[ -n "${owner}" && -n "${repo}" ]]; then
+    printf '%s/%s\n' "${owner}" "${repo}"
+  fi
+}
+
+repository_visibility() {
+  local repository="$1"
+  local origin_url=''
+  local slug=''
+  local visibility=''
+  origin_url="$(git -C "${repository}" config --get remote.origin.url 2>/dev/null || true)"
+  if [[ -z "${origin_url}" ]]; then
+    printf 'unknown\n'
+    return 0
+  fi
+  slug="$(github_slug_from_url "${origin_url}")"
+  if [[ -z "${slug}" ]]; then
+    printf 'unknown\n'
+    return 0
+  fi
+  if command -v gh >/dev/null 2>&1 \
+    && visibility="$(gh repo view "${slug}" --json visibility --jq .visibility 2>/dev/null)"; then
+    printf '%s\n' "${visibility}" | tr '[:upper:]' '[:lower:]'
+  else
+    printf 'unknown\n'
+  fi
+}
+
+ensure_wiki_checkout() {
+  local repository="$1"
+  local wiki_directory="${repository}/wiki"
+  local origin_url=''
+  local wiki_remote=''
+  local existing_remote=''
+  local exclude_file=''
+  local wiki_branch=''
+  local visibility=''
+
+  origin_url="$(git -C "${repository}" config --get remote.origin.url 2>/dev/null || true)"
+  if [[ -z "${origin_url}" ]]; then
+    printf 'wiki-unavailable\trepository=%s\treason=no-origin\n' "${repository}"
+    return 0
+  fi
+  wiki_remote="$(wiki_remote_from_origin "${origin_url}")"
+
+  visibility="$(repository_visibility "${repository}")"
+  if [[ "${visibility}" != 'public' && "${visibility}" != 'unknown' \
+    && ! -d "${wiki_directory}/.git" ]]; then
+    printf 'wiki-skip\trepository=%s\tvisibility=%s\treason=non-public-repository\n' \
+      "${repository}" "${visibility}"
+    return 0
+  fi
+
+  exclude_file="$(git -C "${repository}" rev-parse --path-format=absolute --git-path info/exclude)"
+  mkdir -p "$(dirname "${exclude_file}")"
+  touch "${exclude_file}"
+  if ! grep -Fqx '/wiki/' "${exclude_file}"; then
+    printf '\n/wiki/\n' >> "${exclude_file}"
+  fi
+
+  if [[ -e "${wiki_directory}" && ! -d "${wiki_directory}/.git" ]]; then
+    printf 'error: ./wiki exists but is not a Git checkout: %s\n' "${wiki_directory}" >&2
+    return 1
+  fi
+
+  if [[ ! -d "${wiki_directory}/.git" ]]; then
+    if GIT_TERMINAL_PROMPT=0 git clone --quiet "${wiki_remote}" "${wiki_directory}" 2>/dev/null; then
+      printf 'wiki-cloned\trepository=%s\tremote=%s\n' "${repository}" "${wiki_remote}"
+      return 0
+    fi
+    rm -rf "${wiki_directory}"
+    printf 'wiki-unavailable\trepository=%s\tremote=%s\treason=remote-not-found-or-inaccessible\n' \
+      "${repository}" "${wiki_remote}"
+    return 0
+  fi
+
+  existing_remote="$(git -C "${wiki_directory}" config --get remote.origin.url 2>/dev/null || true)"
+  if [[ "${existing_remote}" != "${wiki_remote}" ]]; then
+    printf 'error: ./wiki origin mismatch: expected %s, found %s\n' \
+      "${wiki_remote}" "${existing_remote:-no-origin}" >&2
+    return 1
+  fi
+
+  if ! GIT_TERMINAL_PROMPT=0 git -C "${wiki_directory}" fetch --quiet origin --prune 2>/dev/null; then
+    printf 'wiki-unavailable\trepository=%s\tremote=%s\treason=fetch-failed\n' \
+      "${repository}" "${wiki_remote}"
+    return 0
+  fi
+
+  if [[ -n "$(git -C "${wiki_directory}" status --porcelain)" ]]; then
+    printf 'wiki-current\trepository=%s\tstate=dirty-preserved\n' "${repository}"
+    return 0
+  fi
+
+  wiki_branch="$(git -C "${wiki_directory}" branch --show-current)"
+  if [[ -n "${wiki_branch}" ]] && git -C "${wiki_directory}" show-ref --verify --quiet "refs/remotes/origin/${wiki_branch}"; then
+    if git -C "${wiki_directory}" merge-base --is-ancestor HEAD "refs/remotes/origin/${wiki_branch}"; then
+      git -C "${wiki_directory}" merge --ff-only --quiet "refs/remotes/origin/${wiki_branch}"
+    fi
+  fi
+  printf 'wiki-current\trepository=%s\tremote=%s\n' "${repository}" "${wiki_remote}"
+}
+
+installed_managed_block() {
+  awk '
+    /^<!-- BEGIN (BASTILLE|AGENTIC-CODING) MANAGED RULES -->$/ {
+      if (inside || seen++) exit 1
+      inside = 1
+      expected = $0
+      sub(/BEGIN/, "END", expected)
+    }
+    inside { print }
+    /^<!-- END (BASTILLE|AGENTIC-CODING) MANAGED RULES -->$/ {
+      if (!inside || $0 != expected) exit 1
+      inside = 0
+      complete++
+    }
+    END { if (inside || seen != 1 || complete != 1) exit 1 }
+  '
+}
+
+use_installed_standard() {
+  local installed=''
+  local committed=''
+  local manifest='.agents/skills/.bastille-managed'
+  local legacy='.agents/skills/.agentic-coding-managed'
+  local skill=''
+  local paths=()
+
+  if ! installed="$(installed_managed_block < "${TARGET_REPOSITORY}/AGENTS.md")" \
+    || ! committed="$(git -C "${TARGET_REPOSITORY}" show HEAD:AGENTS.md 2>/dev/null | installed_managed_block)" \
+    || [[ "${installed}" != "${committed}" ]]; then
+    printf 'error: central access unavailable and no complete unchanged checked-in managed rules exist: %s\n' "${TARGET_REPOSITORY}" >&2
+    return 1
+  fi
+  if [[ ! -f "${TARGET_REPOSITORY}/${manifest}" ]]; then
+    manifest="${legacy}"
+  elif [[ -f "${TARGET_REPOSITORY}/${legacy}" ]] \
+    && ! cmp -s "${TARGET_REPOSITORY}/${manifest}" "${TARGET_REPOSITORY}/${legacy}"; then
+    printf 'error: central access unavailable and installed manifests conflict: %s\n' "${TARGET_REPOSITORY}" >&2
+    return 1
+  fi
+  if [[ ! -f "${TARGET_REPOSITORY}/${manifest}" ]]; then
+    printf 'error: central access unavailable and installed skill ownership is missing: %s\n' "${TARGET_REPOSITORY}" >&2
+    return 1
+  fi
+  paths+=("${manifest}")
+  while IFS= read -r skill; do
+    [[ -z "${skill}" ]] && continue
+    if [[ ! "${skill}" =~ ^[a-z0-9][a-z0-9_-]*$ ]] \
+      || [[ ! -f "${TARGET_REPOSITORY}/.agents/skills/${skill}/SKILL.md" ]]; then
+      printf 'error: central access unavailable and installed skill metadata is invalid: %s\n' "${TARGET_REPOSITORY}" >&2
+      return 1
+    fi
+    paths+=(".agents/skills/${skill}")
+  done < "${TARGET_REPOSITORY}/${manifest}"
+  if ! git -C "${TARGET_REPOSITORY}" ls-files --error-unmatch "${manifest}" >/dev/null 2>&1 \
+    || ! git -C "${TARGET_REPOSITORY}" diff --quiet HEAD -- "${paths[@]}"; then
+    printf 'error: central access unavailable and installed managed skills are not a clean checked-in snapshot: %s\n' "${TARGET_REPOSITORY}" >&2
+    return 1
+  fi
+  ensure_wiki_checkout "${TARGET_REPOSITORY}" || return
+  printf 'bastille-unavailable\trepository=%s\tusing=checked-in-managed-snapshot\treason=central-access-unavailable\n' "${TARGET_REPOSITORY}"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -54,12 +262,12 @@ if ! git -C "${TARGET_REPOSITORY}" rev-parse --show-toplevel >/dev/null 2>&1; th
 fi
 
 if [[ -z "${REFERENCE_REPOSITORY}" ]]; then
-  known_reference='/Users/gaulatti/source/gaulatti/agentic-coding'
+  known_reference='/Users/gaulatti/source/gaulatti/bastille'
   if git -C "${known_reference}" rev-parse --show-toplevel >/dev/null 2>&1; then
     REFERENCE_REPOSITORY="${known_reference}"
   else
     cache_base="${XDG_CACHE_HOME:-${HOME}/.cache}"
-    REFERENCE_REPOSITORY="${cache_base}/ai-agentic-update/agentic-coding"
+    REFERENCE_REPOSITORY="${cache_base}/ai-agentic-update/bastille"
   fi
 fi
 
@@ -69,12 +277,18 @@ if ! git -C "${REFERENCE_REPOSITORY}" rev-parse --show-toplevel >/dev/null 2>&1;
     exit 1
   fi
   mkdir -p "$(dirname "${REFERENCE_REPOSITORY}")"
-  git clone --quiet "${CANONICAL_REMOTE}" "${REFERENCE_REPOSITORY}"
+  if ! GIT_TERMINAL_PROMPT=0 git clone --quiet "${CANONICAL_REMOTE}" "${REFERENCE_REPOSITORY}"; then
+    use_installed_standard
+    exit $?
+  fi
 fi
 REFERENCE_REPOSITORY="$(cd "${REFERENCE_REPOSITORY}" && pwd)"
 
 if [[ "${FETCH}" == 'true' ]]; then
-  git -C "${REFERENCE_REPOSITORY}" fetch --quiet origin --prune
+  if ! GIT_TERMINAL_PROMPT=0 git -C "${REFERENCE_REPOSITORY}" fetch --quiet origin --prune; then
+    use_installed_standard
+    exit $?
+  fi
 fi
 
 remote_branch=''
@@ -94,6 +308,7 @@ reference_common="$(git -C "${REFERENCE_REPOSITORY}" rev-parse --path-format=abs
 
 if [[ "${target_common}" == "${reference_common}" ]]; then
   if [[ "${FETCH}" != 'true' ]]; then
+    ensure_wiki_checkout "${TARGET_REPOSITORY}"
     printf 'agentic-current\trepository=%s\tmode=working-tree\n' "${TARGET_REPOSITORY}"
     exit 0
   fi
@@ -102,6 +317,7 @@ if [[ "${target_common}" == "${reference_common}" ]]; then
   local_commit="$(git -C "${REFERENCE_REPOSITORY}" rev-parse HEAD)"
   remote_commit="$(git -C "${REFERENCE_REPOSITORY}" rev-parse "${remote_ref}")"
   if [[ "${local_commit}" == "${remote_commit}" ]]; then
+    ensure_wiki_checkout "${TARGET_REPOSITORY}"
     printf 'agentic-current\trepository=%s\tcommit=%s\n' "${TARGET_REPOSITORY}" "${remote_commit}"
     exit 0
   fi
@@ -119,14 +335,19 @@ if [[ "${target_common}" == "${reference_common}" ]]; then
     exit 1
   fi
   git -C "${REFERENCE_REPOSITORY}" merge --ff-only --quiet "${remote_ref}"
+  ensure_wiki_checkout "${TARGET_REPOSITORY}"
   printf 'agentic-updated\trepository=%s\tcommit=%s\n' "${TARGET_REPOSITORY}" "${remote_commit}"
   exit 0
 fi
 
 snapshot=''
+handoff_script=''
 cleanup() {
   if [[ -n "${snapshot}" && -d "${snapshot}" ]]; then
     rm -rf "${snapshot}"
+  fi
+  if [[ -n "${handoff_script}" && -f "${handoff_script}" ]]; then
+    rm -f "${handoff_script}"
   fi
 }
 trap cleanup EXIT
@@ -152,7 +373,41 @@ if [[ ! -x "${update_source}/scripts/sync" ]]; then
   exit 1
 fi
 
-"${update_source}/scripts/sync" --write --repository "${TARGET_REPOSITORY}"
+fetched_updater="${update_source}/.agents/skills/ai-agentic-update/scripts/update"
+running_updater="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+if [[ -x "${fetched_updater}" ]] && ! cmp -s "${running_updater}" "${fetched_updater}"; then
+  if [[ -n "${AI_AGENTIC_UPDATE_HANDOFF:-}" ]]; then
+    printf 'error: updater handoff did not converge at central revision %s\n' \
+      "${central_commit}" >&2
+    exit 1
+  fi
+
+  handoff_script="$(mktemp "${TMPDIR:-/tmp}/ai-agentic-update-handoff.XXXXXX")"
+  cp "${fetched_updater}" "${handoff_script}"
+  chmod 0755 "${handoff_script}"
+  rm -rf "${snapshot}"
+  snapshot=''
+  printf 'agentic-handoff\trepository=%s\tcommit=%s\n' \
+    "${TARGET_REPOSITORY}" "${central_commit}"
+
+  handoff_args=(
+    --repository "${TARGET_REPOSITORY}"
+    --reference-repository "${REFERENCE_REPOSITORY}"
+  )
+  if [[ "${FETCH}" != 'true' ]]; then
+    handoff_args+=(--no-fetch)
+  fi
+  if AI_AGENTIC_UPDATE_HANDOFF='1' "${handoff_script}" "${handoff_args[@]}"; then
+    handoff_status=0
+  else
+    handoff_status=$?
+  fi
+  exit "${handoff_status}"
+fi
+
+BASTILLE_COMMIT="${central_commit}" \
+  "${update_source}/scripts/sync" --write --commit --repository "${TARGET_REPOSITORY}"
 "${update_source}/scripts/sync" --check --repository "${TARGET_REPOSITORY}"
+ensure_wiki_checkout "${TARGET_REPOSITORY}"
 
 printf 'agentic-updated\trepository=%s\tcommit=%s\n' "${TARGET_REPOSITORY}" "${central_commit}"
