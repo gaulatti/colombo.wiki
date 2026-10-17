@@ -59,7 +59,11 @@ selected for the manual run.
 
 ## Second opinions and external contributors
 
-The bot comments on a blocked PR with its reason and the exact command:
+The bot assigns a blocked PR to `gaulatti` and requests his review. If he authored the PR,
+assignment provides the handoff; GitHub cannot request the author's own review.
+This workflow does not suggest or distribute reviewers.
+
+The bot comments with its reason and the exact command:
 
 ```
 /approve-intent FULL_HEAD_SHA
