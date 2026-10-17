@@ -28,19 +28,28 @@ The Docker integration suite runs against the normal deployable container.
 3. The controller validates branch protection and arms auto-merge. It requires
    the exact successful `verify` job and all named test/coverage steps from the
    latest PR-event run matching this PR and its current head SHA.
-   A small fix is sent to the paid model only after this technical gate passes.
-   While CI is pending, the controller waits and then dispatches a reassessment
-   through this same workflow. Failed tests or incomplete coverage spend no
-   provider credits. Obvious major/sensitive changes can request a human opinion
-   immediately without a model call.
-4. Small, evidence-supported bug fixes may receive automatic intent acceptance.
-   The assessment uses the trusted policy and README, original source, recent
-   commit history for affected paths, and closing ticket references. Large,
-   sensitive, incomplete, or ambiguous changes request a maintainer's second
-   opinion. Missing API configuration, provider failures, invalid JSON, and
-   incomplete AI output take that same blocked path.
-5. Only after technical readiness and intent acceptance does the controller
-   submit a commit-bound approving review and complete `approval-policy`.
+   The PR is sent to the paid model only after this technical gate passes.
+   The read-only assessment job waits until CI completes before calling AI.
+   Failed tests or incomplete coverage spend no
+   provider credits. Incomplete file evidence requests a second opinion.
+4. The shared, publicly pinned Clouseau action assesses repository purpose,
+   supported intent, and test integrity using the trusted contract and README,
+   original source, recent affected-path history, patches, and closing tickets.
+   Meaningful coverage improvements and in-scope maintenance have no file/line
+   cutoff. Product drift, unsupported requirements, and unresolved concerns need
+   the owner's second opinion. Review-control and purpose-contract changes also
+   require explicit owner confirmation after the AI assessment. Provider failures
+   and incomplete output cannot receive automatic approval.
+   Detected fake tests, test-only bypasses, or fabricated evidence block approval
+   even when a maintainer has confirmed intent. The model must explain concrete
+   assertions and failure cases; percentages alone do not establish test quality.
+5. Only after technical readiness and intent acceptance does the native
+   `approve-and-merge` job submit a commit-bound approving review and succeed.
+   Failed or missing assessment cannot skip this required job into a passing
+   state. Review details are written to the native job summary, without an
+   additional API check that could attach to another run's suite. Branch
+   protection requires the actual native job. A separate finalization
+   job waits for GitHub to merge, then preserves the existing CD handoff.
    GitHub enforces the final merge requirements, including an up-to-date branch.
 
 The model is `deepseek-flash` at the official DeepSeek Chat Completions endpoint.
@@ -49,8 +58,13 @@ or to application configuration. The model is a reviewer of evidence, not an
 executor or a source of test results. There is no confidence-score bypass.
 
 To verify the provider setup independently, manually run Backend CI with
-`check_provider` enabled. It sends one small fixed JSON request to DeepSeek
-without checking out code, changing a PR, submitting approval, or merging.
+`check_provider` enabled. It checks structured provider output, then runs three
+fixed scenarios through the actual production assessment and live model:
+meaningful coverage maintenance, an unrelated music feature, and test-only
+validation bypasses. The expected verdicts are automatic approval, second
+opinion, and integrity block. These synthetic metadata/CI fixtures calibrate AI
+judgment; they do not establish a real PR merge. The diagnostic never checks out
+contributor code, changes a PR, submits approval, or merges.
 
 The two event contexts may appear as separate runs of the same workflow. A
 manual run with an empty PR input runs tests; a PR number reruns the trusted
@@ -70,7 +84,9 @@ The bot comments with its reason and the exact command:
 ```
 
 A human with repository write, maintain, or admin permission may post that
-comment. It starts reassessment automatically. A maintainer's approving review
+comment. It requests a rerun of the exact trusted PR metadata workflow, whose
+verification job is skipped; contributor code is not rebuilt. A maintainer's
+approving review
 on the same SHA also confirms intent; rerun the controller with the PR-number
 input after such a review. PR authors who maintain the repository may explicitly
 confirm intent by comment; an external contributor cannot grant this permission.
@@ -81,22 +97,23 @@ then rerun the controller or post the intent-confirmation command. For an
 entirely unattended future implementation pipeline, use separate author and
 reviewer identities; this workflow never impersonates an independent reviewer.
 
-This is a product-intent decision only. It never waives a failing test or coverage
-gap. New head commits invalidate both the confirmation and the bot's review.
+This is a product-intent decision only. It never waives a failing test, coverage
+gap, or detected test-integrity failure. New head commits invalidate both the
+confirmation and the bot's review.
 
 Fork PRs follow the same acceptance criteria. GitHub's existing first-time
 contributor workflow-run approval remains in effect. A maintainer must authorize
 that initial CI execution when GitHub requests it; the controller never removes
 this safeguard or sends write tokens/secrets to fork runners. If CI is still
-pending after 45 minutes, the controller fails visibly; authorize CI and rerun
+pending after 65 minutes, the assessment fails visibly; authorize CI and rerun
 the controller after verification finishes.
 
 ## Required repository settings
 
 An active branch ruleset for `main`, with no bypass actors, must enforce:
 
-- required status checks `verify` and `approval-policy`, both attributed to the
-  GitHub Actions app;
+- required status checks `verify` and native `approve-and-merge`, both attributed
+  to the GitHub Actions app;
 - branches up to date before merge;
 - one approving review, with stale approvals dismissed and approval of the most
   recent push required;
@@ -117,8 +134,19 @@ untrusted code in a privileged context.
 
 ## Deployment boundary
 
-The existing `backend-deploy.yml` production path remains separate. Because a
-merge made using `GITHUB_TOKEN` does not trigger a new `push` workflow, the trusted
+The existing `backend-deploy.yml` production path remains separate. CI and CD
+use the same pinned container-build helper. It persists Docker layers and the
+actual Cargo registry/target cache mounts between hosted runners. Default-branch
+CD builds seed caches that future PRs can restore; PR-scoped caches cannot
+modify the default-branch cache. E2E runs test the prebuilt image with
+`COLOMBO_TEST_IMAGE=colombo:ci COLOMBO_E2E_SKIP_BUILD=1`. Local E2E still builds by
+default. CD tags and pushes the tested image, avoiding a second build. Cache
+export failure does not waive build or test failures.
+
+Intent comments run the metadata controller only; they reuse the current
+successful PR verification instead of compiling a container again.
+
+Because a merge made using `GITHUB_TOKEN` does not trigger a new `push` workflow, the trusted
 controller explicitly dispatches the existing deployment workflow after a bot
 merge that matches its application/deployment paths. It verifies that `main`
 still points at that merge before dispatching, and reports a failure if main has
@@ -133,10 +161,13 @@ this CI change does not claim to implement those stages.
 ## Local policy regression tests
 
 ```
-python3 -m unittest discover -s .github/ci -p 'test_*.py'
-node --test .github/ci/*.test.cjs
+# In a checkout of the exact public Clouseau revision pinned by backend-ci.yml:
+./scripts/verify-coverage
 ```
 
-These cover coverage rounding/missing data, incomplete AI assessments, stale PR
+The source and tests live in `gaulatti/clouseau`; Colombo contains its purpose
+contract and configuration rather than copied controller files. Clouseau enforces
+100% coverage of its own Python and JavaScript sources. Its regressions cover
+coverage rounding/missing data, incomplete AI assessments, stale PR
 revisions, absent or skipped verification steps, maintainer authorization,
 withdrawn reviews, protection drift, auto-merge, and the deployment handoff.
