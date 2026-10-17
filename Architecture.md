@@ -28,14 +28,14 @@ sequenceDiagram
     Colombo->>CMS: POST validation key
     CMS-->>Colombo: assignment + temporary S3 credentials
     Client->>Colombo: file body
-    Colombo->>Disk: complete local write
+    Colombo->>Disk: hash and fsync bytes + private operation context
     Colombo-->>Client: FTP 226 or HTTP 202
     Colombo->>S3: PutObject asynchronously
     S3-->>Colombo: success
     Colombo->>CMS: photo callback asynchronously
 ```
 
-The client acknowledgement means local acceptance, not durable S3 delivery. This is the same externally visible behavior as v1. S3 work is limited to eight active operations and callbacks to four; queued Tokio tasks preserve fast client acknowledgements. HTTP temporary files are deleted after the S3 attempt. FTP files remain available in the shared temporary FTP filesystem.
+The client acknowledgement means durable local acceptance, not completed S3 delivery. An atomic spool entry contains the bytes, checksum, receipt, and private retry context before HTTP `202` or FTP `226`. Eight workers limit S3 work to eight active operations and callbacks to four. HTTP temporary files remain owned until durable acceptance or rejection and are then removed; the durable spool owns recovery. FTP ingress copies are removed after durable acceptance. Both listeners support graceful Ctrl+C shutdown.
 
 The upload scheduler checks only pending operations for due retries each second. A full spool scan runs at startup and every minute to discover work from another process, apply receipt retention, and refresh spool and queue gauges. Workers update their pending entries when a job changes state, so local retries keep their one-second scheduling precision. Terminal receipts stay readable through the receipt endpoint until their retention deadline; cleanup can occur within the following minute.
 
@@ -49,7 +49,7 @@ The upload scheduler checks only pending operations for due retries each second.
 
 ## Persistence
 
-Only tenant registration is persisted in PostgreSQL. Upload jobs and FTP sessions are in memory, matching v1. Amazon S3 remains the object store. The rewrite adds no GCP dependency and no second application service.
+Tenant registration is persisted in PostgreSQL. Upload operations, retry budgets, delivery state, and private context are persisted in the local spool so workers can recover after a process restart. Confirmed receipts remain for seven days; failed receipts and quarantined bytes for 30 days; expired receipt tombstones for another 30 days. FTP session handles remain in memory. Amazon S3 remains the destination object store.
 
 ## Observability
 

@@ -11,8 +11,8 @@
 
 ```bash
 make run          # cargo run
-make test         # unit tests
-make verify       # rustfmt + unit tests + strict Clippy
+make test         # disposable PostgreSQL + all Rust test targets
+make verify       # rustfmt + all Rust test targets + strict Clippy
 make integration  # fresh PostgreSQL + HTTP + FTP + FTPS + mock S3/CMS
 make package      # optimized native binary
 ```
@@ -36,3 +36,35 @@ Dockerfile
 ```
 
 Never use the local mock endpoint override or fictional credentials in production.
+
+## Complete coverage
+
+`make test` and `make verify` start the PostgreSQL service in `compose.test.yaml`
+on loopback port `55436`. Tests use isolated schemas and fictional fixtures. The local test database uses memory-backed storage. Test concurrency defaults to four
+workers through Make and CI; `RUST_TEST_THREADS` can override it.
+Both Make targets remove the service on exit. `make test-db-stop` removes a
+manually started database. When invoking Cargo directly, `COLOMBO_TEST_DATABASE_URL`
+must select a disposable test database. Unit fixture schemas live only for that
+database's lifetime; runtime and logging integration fixtures also remove their
+own schemas after passing. CI removes its service with the runner.
+
+The suite covers real database lookups and migrations, CMS responses, FTP session
+isolation and storage, naming and EXIF metadata, HTTP multipart streaming and
+disk failures, durable recovery, credential refresh, retry exhaustion, callbacks,
+receipts, retention, scheduling, and HTTP/FTP/FTPS process shutdown. S3 tests use
+local endpoints; no real AWS request is needed.
+
+For the exact CI line/branch gate, use `nightly-2026-10-01` with
+`llvm-tools-preview` and `cargo-llvm-cov 0.8.7`:
+
+```sh
+make test-db
+cargo +nightly-2026-10-01 llvm-cov clean --workspace
+cargo +nightly-2026-10-01 llvm-cov --locked --all-targets --all-features --branch \
+  --no-cfg-coverage --no-cfg-coverage-nightly --json --output-path coverage.json
+python3 .github/ci/check_coverage.py coverage.json
+```
+
+Cleaning workspace coverage artifacts preserves dependency caches while ensuring
+that stale executables from an older dependency graph do not enter the report.
+Normal application configuration remains active during instrumentation.
