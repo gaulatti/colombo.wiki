@@ -29,7 +29,9 @@ If neither variable is set, Colombo deploys with ordinary FTP only. If only one 
 
 ## GitHub Actions
 
-`backend-ci.yml` checks formatting, strict Clippy, tests, coverage upload, and the full Docker boundary on pull requests. `backend-deploy.yml` repeats source verification, builds/pushes `ghcr.io/<repository>:latest`, then deploys over the existing SSH path on `main`.
+`backend-ci.yml` requires formatting, strict Clippy, all tests, exactly 100% line and branch coverage, and the full Docker boundary on pull requests. It also assesses repository fit, requests a maintainer's second opinion when needed, and handles approval and auto-merge. See [CI and approval](CI-and-Approval).
+
+`backend-deploy.yml` repeats source verification, builds/pushes `ghcr.io/<repository>:latest`, then deploys over the existing SSH path on `main`. After a bot merge, CI explicitly dispatches this workflow because `GITHUB_TOKEN` merges do not emit a new push workflow run.
 
 Required existing secrets are `DEPLOYMENT_TOKEN`, `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DATABASE_URL`, `DATABASE_USER`, and `DATABASE_PASSWORD`. `COLOMBO_METRICS_TOKEN` is optional but recommended. Production variables remain `HTTP_PORT`, `COLOMBO_FTP_PORT`, `COLOMBO_FTP_PASSIVE_PORTS`, `COLOMBO_FTP_PASSIVE_EXTERNAL_ADDRESS`, and `FLYWAY_ENABLED`, plus the optional FTPS paths.
 
