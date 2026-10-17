@@ -28,6 +28,11 @@ The Docker integration suite runs against the normal deployable container.
 3. The controller validates branch protection and arms auto-merge. It requires
    the exact successful `verify` job and all named test/coverage steps from the
    latest PR-event run matching this PR and its current head SHA.
+   A small fix is sent to the paid model only after this technical gate passes.
+   While CI is pending, the controller waits and then dispatches a reassessment
+   through this same workflow. Failed tests or incomplete coverage spend no
+   provider credits. Obvious major/sensitive changes can request a human opinion
+   immediately without a model call.
 4. Small, evidence-supported bug fixes may receive automatic intent acceptance.
    The assessment uses the trusted policy and README, original source, recent
    commit history for affected paths, and closing ticket references. Large,
@@ -84,7 +89,7 @@ the controller after verification finishes.
 
 ## Required repository settings
 
-`main` branch protection must enforce, including for administrators:
+An active branch ruleset for `main`, with no bypass actors, must enforce:
 
 - required status checks `verify` and `approval-policy`, both attributed to the
   GitHub Actions app;
@@ -95,8 +100,11 @@ the controller after verification finishes.
 
 Repository auto-merge must be allowed, and Actions must be allowed to submit
 approving PR reviews. Default workflow permissions remain read-only. The trusted
-controller checks the effective protection before arming auto-merge and fails
-visibly if it has drifted.
+controller reads the effective branch rules through the public rules API before
+arming auto-merge and fails visibly if the required checks/review rules drift.
+No administrative credential is available to the controller. The administrator
+installing the ruleset must verify its empty bypass list separately; that list
+is not exposed to a runtime token without ruleset administration permission.
 
 The workflow also requires an Actions execution policy allowing its
 `pull_request_target` metadata handler. Scope that exception to
