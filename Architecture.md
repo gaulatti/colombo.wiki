@@ -41,15 +41,17 @@ The upload scheduler checks only pending operations for due retries each second.
 
 ## Failure behavior
 
-- FTP S3 `ExpiredToken`, `RequestExpired`, or `InvalidToken`: revalidate the connection's stored key once and retry.
-- S3 denial or failed refresh: invalidate that FTP connection's session.
-- Callback 4xx: invalidate the FTP session; HTTP has no persistent session to invalidate.
+- S3 `ExpiredToken`, `RequestExpired`, or `InvalidToken`: the shared durable worker revalidates using the persisted validation key and retries S3 within the five-attempt upload budget. This applies to both HTTP- and FTP-accepted operations.
+- S3 denial or a denied refresh (including a changed assignment): terminal `dependency_denied`; only an associated live FTP session is invalidated, since HTTP has no persistent session.
+- Refresh unavailability: retryable, not terminal.
+- Callback 4xx: terminal `dependency_denied`; the FTP session is invalidated when one is associated with the operation.
+- Callback 5xx/network failures: bounded retries after delivery; terminal only when the callback budget is exhausted.
 - Other background failures: record/log the failure after the client has already received `226` or `202`.
 - Missing or malformed startup configuration fails explicitly. No production credentials are logged.
 
 ## Persistence
 
-Tenant registration is persisted in PostgreSQL. Upload operations, retry budgets, delivery state, and private context are persisted in the local spool so workers can recover after a process restart. Confirmed receipts remain for seven days; failed receipts and quarantined bytes for 30 days; expired receipt tombstones for another 30 days. FTP session handles remain in memory. Amazon S3 remains the destination object store.
+Tenant registration is persisted in PostgreSQL. Upload operations, retry budgets, delivery state, and private context are persisted in the spool directory selected by `COLOMBO_SPOOL_PATH` so workers can recover after a process restart. Compose and the deploy workflow set that path to `/var/lib/colombo/spool` and mount the named Docker volume `colombo-spool` there, so the spool survives container replacement. When `COLOMBO_SPOOL_PATH` is unset or blank, the application falls back to a `colombo-spool` directory under the system temporary directory, which carries no durability guarantee; the spool path is configuration, and a missing volume mount does not change an explicitly configured path. Confirmed receipts remain for seven days; failed receipts and quarantined bytes for 30 days; expired receipt tombstones for another 30 days. FTP session handles remain in memory. Amazon S3 remains the destination object store.
 
 ## Observability
 

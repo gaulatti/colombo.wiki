@@ -14,7 +14,9 @@ One passive port is needed per simultaneous data transfer.
 
 ## Image and data
 
-The multi-stage Dockerfile compiles a native Rust binary and runs it on Alpine with only CA certificates, `curl`, `bash`, and the PostgreSQL client. `tenants-cli` remains installed. PostgreSQL data and S3 objects are external; local FTP spool data is ephemeral container storage, matching v1.
+The multi-stage Dockerfile compiles a native Rust binary and runs it on Alpine with only CA certificates, `curl`, `bash`, and the PostgreSQL client. `tenants-cli` remains installed. PostgreSQL data and S3 objects are external.
+
+Accepted bytes, durable receipts, retry state, and private operation context live in the spool directory selected by `COLOMBO_SPOOL_PATH`. The deploy workflow sets `COLOMBO_SPOOL_PATH=/var/lib/colombo/spool` and mounts the named Docker volume `colombo-spool` at that path, so the spool survives container replacement and host-service restarts. The volume is the durability boundary: without a persistent mount at the configured path, accepted operations are not guaranteed to survive container replacement. When `COLOMBO_SPOOL_PATH` is unset, the application falls back to a spool directory under the system temporary directory, which carries no durability guarantee.
 
 ## FTPS certificate
 
@@ -35,6 +37,8 @@ If neither variable is set, Colombo deploys with ordinary FTP only. If only one 
 
 Required existing secrets are `DEPLOYMENT_TOKEN`, `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DATABASE_URL`, `DATABASE_USER`, and `DATABASE_PASSWORD`. `COLOMBO_METRICS_TOKEN` is optional but recommended. Production variables remain `HTTP_PORT`, `COLOMBO_FTP_PORT`, `COLOMBO_FTP_PASSIVE_PORTS`, `COLOMBO_FTP_PASSIVE_EXTERNAL_ADDRESS`, and `FLYWAY_ENABLED`, plus the optional FTPS paths.
 
+The deploy job runs the container with `--restart=always` and passes `COLOMBO_BUILD_VERSION` as the deployed commit SHA. It stops and removes the previous `colombo-backend` container before starting the replacement, so a failed container start is not automatically rolled back.
+
 ## Verification boundaries
 
 Treat these separately:
@@ -46,4 +50,4 @@ Treat these separately:
 5. container health is `UP`;
 6. public HTTP and external FTP/FTPS behavior works.
 
-A green build alone is not production proof.
+A green build alone is not production proof. A successful deploy job shows only that the workflow step completed; it does not establish external service health, which image bytes are running, or terminal upload delivery.

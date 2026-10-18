@@ -29,6 +29,20 @@ five-minute data channels.
 
 Both JDBC-prefixed and ordinary PostgreSQL URLs are accepted by the application. `tenants-cli` expects the JDBC form.
 
+## Durable spool
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `COLOMBO_SPOOL_PATH` | `<system temp dir>/colombo-spool` | Root of the durable spool holding accepted bytes, receipts, retry state, and private operation context |
+
+When `COLOMBO_SPOOL_PATH` is unset or blank, the application falls back to a
+`colombo-spool` directory under the system temporary directory. That fallback
+carries no durability guarantee across container replacement or host restarts.
+Compose and the deploy workflow instead set `COLOMBO_SPOOL_PATH=/var/lib/colombo/spool`
+and mount the named Docker volume `colombo-spool` at that path, so accepted
+operations survive container replacement. The FTP ingress directory is created
+under the same spool root.
+
 ## Security and operations
 
 | Variable | Default | Description |
