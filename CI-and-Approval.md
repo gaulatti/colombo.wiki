@@ -40,7 +40,10 @@ bounded repair, and the existing merge-to-deployment handoff.
    eligible exact revision receives the bot's approving review and a successful
    native `approve-and-merge` check. GitHub enforces the final protected merge.
 6. For a demonstrated in-scope repair, a separate writer uses `DEPLOYMENT_TOKEN`
-   as an author independent of the approval bot. It validates the hashed proposal,
+   as an author independent of the approval bot. Before loading that credential,
+   the workflow requires the head repository to match the base repository; a
+   fork or deleted head repository cannot start the job. The writer independently
+   rechecks the repository identity. It validates the hashed proposal,
    PR identity, source revision, file modes, and immutable path envelope, reserves
    one of two total attempts, then makes a non-force branch push. It executes no
    contributor or model commands and receives no provider key. Existing files
@@ -199,7 +202,7 @@ regressions. The required `Test workflow routing` CI step runs them. With Node.j
 
 ```
 git clone --no-checkout https://github.com/gaulatti/clouseau.git .clouseau-ci
-git -C .clouseau-ci checkout --detach 8554de1fc01bbc746a9ba4c20185ee3d7a579e18
+git -C .clouseau-ci checkout --detach 75455bf7d1a2930086c31ef5949186cfa7a557c0
 npm ci --prefix .github/tests --ignore-scripts
 npm test --prefix .github/tests
 ```
@@ -210,7 +213,9 @@ backoff clock are fixtures. They prove identical-evidence recovery, bounded
 attempts, exhaustion without partial approval, and no resampling of completed
 negative or malformed output. Other consumer tests exercise the real configured
 scored policy's technical prerequisites and the workflow's artifact/repair
-isolation. CI obtains this public checkout with read-only permissions and no
+isolation. The fork-boundary regression evaluates the actual consumer and pinned
+shared workflow conditions and detects removal of either fork guard. CI obtains
+this public checkout with read-only permissions and no
 persisted credentials. `.clouseau-ci` is excluded from Git and the application image.
 
 These checks evaluate routing and provider recovery; they do not replace
