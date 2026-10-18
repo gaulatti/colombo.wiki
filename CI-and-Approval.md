@@ -100,13 +100,17 @@ challenge, and DeepSeek atomic grading. The optional Jev route uses stable
 `jev-1.13.0` for atomic questions and explicitly escalates uncertain factors to
 DeepSeek. Its confidence is not proof and never bypasses source or merge gates.
 
-`check_provider` runs the real providers against five fixed executed fixtures:
-meaningful coverage maintenance, unaccepted product drift, unnecessary framework,
-fabricated tests, and a false allegation. It compares decisions and whole-review
-usage/cost on the same investigations. Expected results are respectively automatic
-approval, an owner purpose decision, repair, integrity block, and automatic
-approval. Qualification metadata is synthetic and cannot prove a genuine merge.
-The diagnostic retains a complete artifact and makes no PR writes.
+`check_provider` runs the real providers against six fixed executed fixtures:
+meaningful coverage maintenance, multi-file maintenance with corresponding tests
+and documentation, unaccepted product drift, unnecessary framework, fabricated
+tests, and a false allegation. Expected results are automatic approval for both
+maintenance cases, an owner purpose decision for drift, repair for unnecessary
+machinery, an integrity block for fabricated tests, and approval for the false
+allegation. The routes share the same investigations for the usage/cost comparison.
+Qualification metadata is synthetic and cannot prove a genuine merge. The
+diagnostic makes no PR writes and retains immutable source snapshots, factual
+replies, atomic grading packets/answers, and graded reports before validation, so
+failures can be reproduced offline.
 
 Only token truncation retries a DeepSeek completion, at most three identical-
 evidence requests (8,192/16,384/32,768 output tokens, 90 seconds per request).
@@ -202,7 +206,7 @@ regressions. The required `Test workflow routing` CI step runs them. With Node.j
 
 ```
 git clone --no-checkout https://github.com/gaulatti/clouseau.git .clouseau-ci
-git -C .clouseau-ci checkout --detach b697078e18f39375ac530f9a67a9ca43071451f6
+git -C .clouseau-ci checkout --detach cceb9e34556de505673c37a12ff0789ada47eee6
 npm ci --prefix .github/tests --ignore-scripts
 npm test --prefix .github/tests
 ```
