@@ -71,6 +71,16 @@ manual run with an empty PR input runs tests; a PR number reruns the trusted
 controller. It always loads controller code from `main`, regardless of the ref
 selected for the manual run.
 
+GitHub leaves dynamic job names unevaluated when a whole job is skipped. The
+verification and approval jobs therefore briefly allocate a runner to resolve
+their labels, while event guards control every work step. Only code-verification
+events start PostgreSQL or run the verification steps; metadata events display
+`metadata-only` with those steps skipped and no database service. Only ready
+`pull_request_target` events execute the approval steps; other events display
+`metadata-only-approval`. The required `verify` and `approve-and-merge` check
+names stay distinct from these empty metadata jobs. A failed assessment still
+fails the real approval job before the controller can run.
+
 ## Second opinions and external contributors
 
 The bot assigns a blocked PR to `gaulatti` and requests his review. If he authored the PR,
@@ -85,7 +95,7 @@ The bot comments with its reason and the exact command:
 
 A human with repository write, maintain, or admin permission may post that
 comment. It requests a rerun of the exact trusted PR metadata workflow, whose
-verification job is skipped; contributor code is not rebuilt. A maintainer's
+verification steps and database service stay off; contributor code is not rebuilt. A maintainer's
 approving review
 on the same SHA also confirms intent; rerun the controller with the PR-number
 input after such a review. PR authors who maintain the repository may explicitly
@@ -159,6 +169,20 @@ smoke tests, bake windows, and final ticket closure are later delivery stages;
 this CI change does not claim to implement those stages.
 
 ## Local policy regression tests
+
+Colombo's event-routing tests read the actual workflow YAML and evaluate its
+conditions with GitHub's expression library. They cover normal and draft PRs,
+comments, manual modes, failed/cancelled/skipped assessments, and guard-removal
+regressions. The required `Test workflow routing` CI step runs them. With Node.js
+20 or newer:
+
+```
+npm ci --prefix .github/tests --ignore-scripts
+npm test --prefix .github/tests
+```
+
+These checks evaluate routing; they do not execute workflow commands or replace
+the real tests, coverage gate, container integration, or hosted metadata run.
 
 ```
 # In a checkout of the exact public Clouseau revision pinned by backend-ci.yml:
