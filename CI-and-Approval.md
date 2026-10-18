@@ -202,7 +202,7 @@ regressions. The required `Test workflow routing` CI step runs them. With Node.j
 
 ```
 git clone --no-checkout https://github.com/gaulatti/clouseau.git .clouseau-ci
-git -C .clouseau-ci checkout --detach 75455bf7d1a2930086c31ef5949186cfa7a557c0
+git -C .clouseau-ci checkout --detach b697078e18f39375ac530f9a67a9ca43071451f6
 npm ci --prefix .github/tests --ignore-scripts
 npm test --prefix .github/tests
 ```
@@ -217,6 +217,10 @@ isolation. The fork-boundary regression evaluates the actual consumer and pinned
 shared workflow conditions and detects removal of either fork guard. CI obtains
 this public checkout with read-only permissions and no
 persisted credentials. `.clouseau-ci` is excluded from Git and the application image.
+
+Each review citation and changed-source anchor selects at most 40 inclusive lines.
+The reviewer receives the same limit enforced by the source validator. An invalid
+range stops review without trimming the evidence or requesting a different verdict.
 
 These checks evaluate routing and provider recovery; they do not replace
 the real tests, coverage gate, container integration, or hosted metadata run.
