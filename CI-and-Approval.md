@@ -39,7 +39,15 @@ The Docker integration suite runs against the normal deployable container.
    cutoff. Product drift, unsupported requirements, and unresolved concerns need
    the owner's second opinion. Review-control and purpose-contract changes also
    require explicit owner confirmation after the AI assessment. Provider failures
-   and incomplete output cannot receive automatic approval.
+   and incomplete output cannot receive automatic approval. Missing or token-truncated
+   completions retry automatically inside the same read-only assessment, at most
+   three attempts with identical evidence and one-/two-second delays. The output
+   budget starts at 4,096 tokens, doubles only after token truncation, and is capped
+   at 16,384 per request; each request retains its 90-second timeout. Logs show only
+   fixed attempt/outcome/token-budget fields. Complete verdicts (including owner
+   handoffs, integrity rejection, and invalid evidence) stop retries immediately.
+   Other provider failures or exhausted retries still fail closed. CI and the
+   container are not rerun for these provider retries.
    Detected fake tests, test-only bypasses, or fabricated evidence block approval
    even when a maintainer has confirmed intent. The model must explain concrete
    assertions and failure cases; percentages alone do not establish test quality.
