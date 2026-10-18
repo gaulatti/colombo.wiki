@@ -17,114 +17,127 @@ The Docker integration suite runs against the normal deployable container.
 
 ## One workflow, separate trust contexts
 
-`.github/workflows/backend-ci.yml` handles the complete approval pipeline:
+`.github/workflows/backend-ci.yml` owns verification, assessment, native approval,
+bounded repair, and the existing merge-to-deployment handoff.
 
-1. `pull_request` executes contributor code on disposable GitHub-hosted runners
-   with a read-only token, no persisted checkout credential, and no secrets.
-2. `pull_request_target` reads the controller only from `main`. An assessment job
-   reads PR content as data and calls DeepSeek with no tools; it never executes
-   contributor code. The separate merge job has approval/merge permissions but
-   receives no provider credential and never downloads PR artifacts.
-3. The controller validates branch protection and arms auto-merge. It requires
-   the exact successful `verify` job and all named test/coverage steps from the
-   latest PR-event run matching this PR and its current head SHA.
-   The PR is sent to the paid model only after this technical gate passes.
-   The read-only assessment job waits until CI completes before calling AI.
-   Failed tests or incomplete coverage spend no
-   provider credits. Incomplete file evidence requests a second opinion.
-4. The shared, publicly pinned Clouseau action assesses repository purpose,
-   supported intent, and test integrity using the trusted contract and README,
-   original source, recent affected-path history, patches, and closing tickets.
-   Meaningful coverage improvements and in-scope maintenance have no file/line
-   cutoff. Product drift, unsupported requirements, and unresolved concerns need
-   the owner's second opinion. Review-control and purpose-contract changes also
-   require explicit owner confirmation after the AI assessment. Provider failures
-   and incomplete output cannot receive automatic approval. Missing or token-truncated
-   completions retry automatically inside the same read-only assessment, at most
-   three attempts with identical evidence and one-/two-second delays. The output
-   budget starts at 4,096 tokens, doubles only after token truncation, and is capped
-   at 16,384 per request; each request retains its 90-second timeout. Logs show only
-   fixed attempt/outcome/token-budget fields. Complete verdicts (including owner
-   handoffs, integrity rejection, and invalid evidence) stop retries immediately.
-   Other provider failures or exhausted retries still fail closed. CI and the
-   container are not rerun for these provider retries.
-   Detected fake tests, test-only bypasses, or fabricated evidence block approval
-   even when a maintainer has confirmed intent. The model must explain concrete
-   assertions and failure cases; percentages alone do not establish test quality.
-5. Only after technical readiness and intent acceptance does the native
-   `approve-and-merge` job submit a commit-bound approving review and succeed.
-   Failed or missing assessment cannot skip this required job into a passing
-   state. Review details are written to the native job summary, without an
-   additional API check that could attach to another run's suite. Branch
-   protection requires the actual native job. A separate finalization
-   job waits for GitHub to merge, then preserves the existing CD handoff.
-   GitHub enforces the final merge requirements, including an up-to-date branch.
+1. `pull_request` runs contributor code on disposable read-only runners without
+   secrets or persisted checkout credentials. CI includes the real pinned shared
+   reviewer and Colombo's consumer integration tests.
+2. `pull_request_target` checks out only protected `main`. The read-only AI job
+   reads immutable PR source as data. It waits for this exact PR head's successful
+   `verify` job and every named required step before spending model credit.
+3. Independent Flash and Pro inspectors investigate source, tests, accepted
+   requirements, history, and closing tickets. They may request bounded additional
+   repository source. Neither sees the other's current report. No contributor or
+   generated code executes in this context.
+4. A separate grader classifies atomic cited facts. The controller owns arithmetic
+   and decisions. It retains the complete source-bound record as
+   `clouseau-acceptance-RUN_ID-RUN_ATTEMPT`; the approval job downloads only that
+   same trusted run's artifact. It receives no provider credential.
+5. The write gate recomputes the decision, checks configuration, policy, current
+   head/base, verification receipt, and findings history, then writes an auditable
+   ledger. It validates branch protection and arms native auto-merge. Only an
+   eligible exact revision receives the bot's approving review and a successful
+   native `approve-and-merge` check. GitHub enforces the final protected merge.
+6. For a demonstrated in-scope repair, a separate writer uses `DEPLOYMENT_TOKEN`
+   as an author independent of the approval bot. It validates the hashed proposal,
+   PR identity, source revision, file modes, and immutable path envelope, reserves
+   one of two total attempts, then makes a non-force branch push. It executes no
+   contributor or model commands and receives no provider key. Existing files
+   cannot be deleted, authority cannot expand, and forks cannot be written.
+   Every repair revision requires fresh CI and both independent reviews.
+7. A separate finalizer waits for GitHub's merge and preserves the existing CD
+   handoff. Merge, deployment, wiki publication, and service health are distinct.
 
-The model is `deepseek-flash` at the official DeepSeek Chat Completions endpoint.
-Set the repository Actions secret `DEEPSEEK_API_KEY`; do not add it to the test job
-or to application configuration. The model is a reviewer of evidence, not an
-executor or a source of test results. There is no confidence-score bypass.
+Metadata comments and reassessments reuse the verified revision; they start no
+PostgreSQL, Rust compilation, or container build. Empty metadata jobs briefly
+allocate a runner so GitHub resolves their readable labels. Required `verify`
+and `approve-and-merge` contexts remain distinct. Failed assessment fails native
+approval rather than skipping it into a passing state.
 
-To verify the provider setup independently, manually run Backend CI with
-`check_provider` enabled. It checks structured provider output, then runs three
-fixed scenarios through the actual production assessment and live model:
-meaningful coverage maintenance, an unrelated music feature, and test-only
-validation bypasses. The expected verdicts are automatic approval, second
-opinion, and integrity block. These synthetic metadata/CI fixtures calibrate AI
-judgment; they do not establish a real PR merge. The diagnostic never checks out
-contributor code, changes a PR, submits approval, or merges.
+## Scoring and visible findings
 
-The two event contexts may appear as separate runs of the same workflow. A
-manual run with an empty PR input runs tests; a PR number reruns the trusted
-controller. It always loads controller code from `main`, regardless of the ref
-selected for the manual run.
+Each material capability and engineering mechanism has its own fit (F), need
+(N), and proportionality (P). Each must reach 80; no PR average can hide drift.
 
-GitHub leaves dynamic job names unevaluated when a whole job is skipped. The
-verification and approval jobs therefore briefly allocate a runner to resolve
-their labels, while event guards control every work step. Only code-verification
-events start PostgreSQL or run the verification steps; metadata events display
-`metadata-only` with those steps skipped and no database service. Only ready
-`pull_request_target` events execute the approval steps; other events display
-`metadata-only-approval`. The required `verify` and `approve-and-merge` check
-names stay distinct from these empty metadata jobs. A failed assessment still
-fails the real approval job before the controller can run.
+- `F = 35*outcome + 25*workflow + 20*domain + 10*boundary + 10*operating_model`.
+- `N = 100*max(binding, evidence*(.50*value + .30*unmetness + .20*timeliness))`.
+- `P = 100*(1-max(abstraction, surface, authority, dependencies, collateral, generalization))`.
 
-## Second opinions and external contributors
+Factors use five descriptive levels mapped by code to 0/.25/.5/.75/1. Binding
+need must cite an accepted trusted contract. Excess needs a feasible narrower
+alternative preserving the same guarantees. Meaningful tests and repairs can
+inherit an existing accepted obligation; no file/line count implies drift.
 
-The bot assigns a blocked PR to `gaulatti` and requests his review. If he authored the PR,
-assignment provides the handoff; GitHub cannot request the author's own review.
-This workflow does not suggest or distribute reviewers.
+Each distinct technical finding must establish a changed cause, feasible trigger,
+affected obligation, consequence, and changed-source anchor. Its score is:
 
-The bot comments with its reason and the exact command:
+`Q = 100*confidence*min(1,max(necessity,activation*severity*K))`, where
+`K = 1+.25*irreversibility+.20*reach+.20*detection+.20*propagation+.15*recurrence`.
+
+A finding with `Q >= 70` blocks independently. Unknown causal links retain an
+upper confidence bound of 1, so weak evidence cannot make a potential blocker
+safe. Source counterevidence can close a false allegation. The ledger shows
+factor reasons, immutable source quotes, formulas, scores, required gates, prior
+findings, and dispositions. Prior blockers cannot disappear through renaming or
+a new positive report. Optional verified improvements may earn at most
+`20/blast_radius^2` priority from xG; they never acquire a merge veto.
+
+Scope/authority, test integrity, security/isolation, compatibility/recovery, and
+review completeness are required semantic gates. Fabricated reports, always-true
+replacement assertions, disabled checks, or mocks replacing the claimed behavior
+block integrity. Ordinary CMS/S3 boundary mocks remain legitimate. Missing
+verification is an unresolved obligation, not affirmative fakery.
+
+## Model configuration and diagnostics
+
+Repository secrets `DEEPSEEK_API_KEY` and `TYPESAFE_API_KEY` are available only to
+read-only model jobs. Production uses Flash investigation, independent Pro
+challenge, and DeepSeek atomic grading. The optional Jev route uses stable
+`jev-1.13.0` for atomic questions and explicitly escalates uncertain factors to
+DeepSeek. Its confidence is not proof and never bypasses source or merge gates.
+
+`check_provider` runs the real providers against five fixed executed fixtures:
+meaningful coverage maintenance, unaccepted product drift, unnecessary framework,
+fabricated tests, and a false allegation. It compares decisions and whole-review
+usage/cost on the same investigations. Expected results are respectively automatic
+approval, an owner purpose decision, repair, integrity block, and automatic
+approval. Qualification metadata is synthetic and cannot prove a genuine merge.
+The diagnostic retains a complete artifact and makes no PR writes.
+
+Only token truncation retries a DeepSeek completion, at most three identical-
+evidence requests (8,192/16,384/32,768 output tokens, 90 seconds per request).
+Completed negative or malformed answers are never resampled. Provider failures,
+incomplete sources, and unresolved technical evidence hold for automated
+investigation; they do not default to a human code review. CI is reused during
+provider retries. Jev transient rate limits have a separate bounded backoff.
+
+## Owner decisions and external contributors
+
+Only purpose, authority, and real unresolved outcome tradeoffs request the
+configured owner's decision. Protected review controls and this purpose contract
+require exact-revision owner confirmation. The bot assigns the PR to `gaulatti`
+and requests his review when he is not its author. It never distributes reviewers.
+An unnecessary internal mechanism is repaired within the accepted outcome rather
+than turned into a new product decision.
+
+A maintainer with write, maintain, or admin permission may comment:
 
 ```
 /approve-intent FULL_HEAD_SHA
 ```
 
-A human with repository write, maintain, or admin permission may post that
-comment. It requests a rerun of the exact trusted PR metadata workflow, whose
-verification steps and database service stay off; contributor code is not rebuilt. A maintainer's
-approving review
-on the same SHA also confirms intent; rerun the controller with the PR-number
-input after such a review. PR authors who maintain the repository may explicitly
-confirm intent by comment; an external contributor cannot grant this permission.
+This reruns only the trusted metadata workflow. It cannot waive tests, coverage,
+integrity, technical repairs, missing evidence, or incomplete review. A maintainer's
+current-SHA approving review also confirms intent. New head commits invalidate
+confirmation and stale bot approval. The Actions bot cannot approve a PR it
+itself authored; an independent author's credential preserves native last-push
+protection for automatic repairs.
 
-If `github-actions[bot]` authored a PR, it cannot approve that PR itself. An
-independent maintainer must leave an actual approving review on the current SHA,
-then rerun the controller or post the intent-confirmation command. For an
-entirely unattended future implementation pipeline, use separate author and
-reviewer identities; this workflow never impersonates an independent reviewer.
-
-This is a product-intent decision only. It never waives a failing test, coverage
-gap, or detected test-integrity failure. New head commits invalidate both the
-confirmation and the bot's review.
-
-Fork PRs follow the same acceptance criteria. GitHub's existing first-time
-contributor workflow-run approval remains in effect. A maintainer must authorize
-that initial CI execution when GitHub requests it; the controller never removes
-this safeguard or sends write tokens/secrets to fork runners. If CI is still
-pending after 65 minutes, the assessment fails visibly; authorize CI and rerun
-the controller after verification finishes.
+Fork contributions follow the same acceptance criteria. GitHub may require a
+maintainer to authorize a first-time contributor's initial CI run. The controller
+never removes that safeguard, sends secrets to fork runners, or writes a fork.
+Pending CI after the bounded wait holds visibly until verification can complete.
 
 ## Required repository settings
 
@@ -186,16 +199,18 @@ regressions. The required `Test workflow routing` CI step runs them. With Node.j
 
 ```
 git clone --no-checkout https://github.com/gaulatti/clouseau.git .clouseau-ci
-git -C .clouseau-ci checkout --detach bc4f5d2d1c220da9dd719178e3eb95f2ed56721c
+git -C .clouseau-ci checkout --detach 8554de1fc01bbc746a9ba4c20185ee3d7a579e18
 npm ci --prefix .github/tests --ignore-scripts
 npm test --prefix .github/tests
 ```
 
-The four provider integration tests import the real `requestReview` implementation
-from that exact checkout; only the external HTTP transport and backoff clock are
-fixtures. They prove recovery with identical evidence, bounded token/attempt/delay
-budgets, exhaustion without partial approval, and no retry of complete negative or
-invalid output. CI obtains this public checkout with read-only permissions and no
+Provider integration tests import the actual legacy `requestReview` and version 2
+`requestJSON` transports from that exact checkout. Only external HTTP and the
+backoff clock are fixtures. They prove identical-evidence recovery, bounded
+attempts, exhaustion without partial approval, and no resampling of completed
+negative or malformed output. Other consumer tests exercise the real configured
+scored policy's technical prerequisites and the workflow's artifact/repair
+isolation. CI obtains this public checkout with read-only permissions and no
 persisted credentials. `.clouseau-ci` is excluded from Git and the application image.
 
 These checks evaluate routing and provider recovery; they do not replace
