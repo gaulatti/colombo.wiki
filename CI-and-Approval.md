@@ -82,7 +82,9 @@ A finding with `Q >= 70` blocks independently. Unknown causal links retain an
 upper confidence bound of 1, so weak evidence cannot make a potential blocker
 safe. Source counterevidence can close a false allegation. The ledger shows
 factor reasons, immutable source quotes, formulas, scores, required gates, prior
-findings, and dispositions. Prior blockers cannot disappear through renaming or
+findings, and dispositions. Large ledgers retain every score and finding in the
+primary comment and link complete evidence pages; all pages must publish before
+approval. Prior blockers cannot disappear through renaming or
 a new positive report. Optional verified improvements may earn at most
 `20/blast_radius^2` priority from xG; they never acquire a merge veto.
 
@@ -95,10 +97,12 @@ verification is an unresolved obligation, not affirmative fakery.
 ## Model configuration and diagnostics
 
 Repository secrets `DEEPSEEK_API_KEY` and `TYPESAFE_API_KEY` are available only to
-read-only model jobs. Production uses Flash investigation, independent Pro
-challenge, and DeepSeek atomic grading. The optional Jev route uses stable
-`jev-1.13.0` for atomic questions and explicitly escalates uncertain factors to
-DeepSeek. Its confidence is not proof and never bypasses source or merge gates.
+read-only model jobs. Production uses Flash investigation and independent Pro
+challenge. Stable `jev-1.13.0` grades domain fit, excess abstraction, and excess
+authority. DeepSeek grades the remaining factors plus unresolved Jev answers
+in one combined batch per investigation. Settled Jev answers, including negative
+ones, are retained. Its confidence is not proof and never bypasses source or
+merge gates.
 
 `check_provider` runs the real providers against six fixed executed fixtures:
 meaningful coverage maintenance, multi-file maintenance with corresponding tests
@@ -106,11 +110,14 @@ and documentation, unaccepted product drift, unnecessary framework, fabricated
 tests, and a false allegation. Expected results are automatic approval for both
 maintenance cases, an owner purpose decision for drift, repair for unnecessary
 machinery, an integrity block for fabricated tests, and approval for the false
-allegation. The routes share the same investigations for the usage/cost comparison.
+allegation. The default diagnostic qualifies this single production route;
+complete provider comparisons require an explicit diagnostic request.
 Qualification metadata is synthetic and cannot prove a genuine merge. The
 diagnostic makes no PR writes and retains immutable source snapshots, factual
 replies, atomic grading packets/answers, and graded reports before validation, so
-failures can be reproduced offline.
+failures can be reproduced offline. A resumed qualification reuses only unchanged
+completed decisions and matching factual requests, retains the original evidence,
+and counts historical requests against the same cumulative request limit.
 
 Only token truncation retries a DeepSeek completion, at most three identical-
 evidence requests (8,192/16,384/32,768 output tokens, 90 seconds per request).
@@ -206,7 +213,7 @@ regressions. The required `Test workflow routing` CI step runs them. With Node.j
 
 ```
 git clone --no-checkout https://github.com/gaulatti/clouseau.git .clouseau-ci
-git -C .clouseau-ci checkout --detach cceb9e34556de505673c37a12ff0789ada47eee6
+git -C .clouseau-ci checkout --detach b60ac157aaf4989e984e9f0694374212babb2c60
 npm ci --prefix .github/tests --ignore-scripts
 npm test --prefix .github/tests
 ```
@@ -222,9 +229,10 @@ shared workflow conditions and detects removal of either fork guard. CI obtains
 this public checkout with read-only permissions and no
 persisted credentials. `.clouseau-ci` is excluded from Git and the application image.
 
-Each review citation and changed-source anchor selects at most 40 inclusive lines.
-The reviewer receives the same limit enforced by the source validator. An invalid
-range stops review without trimming the evidence or requesting a different verdict.
+Each stored review citation and changed-source anchor selects at most 40 inclusive
+lines. The controller partitions longer valid intervals into bounded entries and
+expands every reference, preserving all cited lines and the original judgment.
+Invalid coordinates, unknown sources and unmatched references still stop review.
 
 These checks evaluate routing and provider recovery; they do not replace
 the real tests, coverage gate, container integration, or hosted metadata run.
