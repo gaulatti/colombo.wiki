@@ -6,11 +6,11 @@ Colombo v2 is one Tokio process with these modules:
 
 | Module | Responsibility |
 | --- | --- |
-| Axum HTTP | `/`, `POST /upload`, health, protected Prometheus exposition |
+| Axum HTTP | `/`, `POST /upload`, receipt lookup, health, protected Prometheus exposition |
 | libunftp | FTP and optional explicit FTPS control/data channels |
 | SQLx | Tenant lookup and embedded PostgreSQL migrations |
 | CMS client | Credential validation, sequence allocation, photo callback |
-| Upload service | S3 delivery, one-time credential refresh, asynchronous orchestration |
+| Upload service | S3 delivery, credential refresh, asynchronous orchestration |
 | Naming renderer | Versioned CMS-owned naming policy and EXIF capture time |
 
 Each authenticated FTP connection owns an isolated session handle. Concurrent connections using the same username cannot overwrite one another's assignment or temporary S3 credentials. Passive data ports are prebound. If a persistent client sends another `PASV` or `EPSV` command, Colombo retires both the prior reservation and any prior accepted data socket still waiting for a transfer command before installing the replacement. An in-progress `STOR` already owns its socket and is not cancelled by that replacement.

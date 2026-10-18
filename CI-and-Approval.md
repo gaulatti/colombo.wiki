@@ -203,6 +203,29 @@ to its existing host. Beta integration gates, gamma with 5% production traffic,
 smoke tests, bake windows, and final ticket closure are later delivery stages;
 this CI change does not claim to implement those stages.
 
+## Wiki maintenance after deployment
+
+`backend-deploy.yml` also carries the documentation path. Its `wiki-plan` job
+runs only after a successful `deploy` on `main`, or on a manual
+`validate_wiki_only` dispatch. It checks out the deployed source revision and the
+wiki repository read-only, then generates and validates the complete wiki update
+with `DEEPSEEK_API_KEY` available only to that read-only job. The plan artifact is
+retained as `wiki-plan-RUN_ID-SHA`.
+
+`wiki-publish` requires both `deploy` and `wiki-plan` to succeed and is skipped
+for `validate_wiki_only`. It downloads the plan artifact and publishes one atomic
+wiki commit with the repository token; it receives no provider key. A
+documentation failure leaves the completed deployment intact and fails the
+workflow visibly; it does not roll back the deployment or claim external service
+health. Deployment and documentation share the `backend-deploy-<ref>`
+concurrency group, so a later release cannot overtake an in-flight documentation
+run.
+
+A manual `Backend Deploy` run with `validate_wiki_only: true` skips image builds
+and deployment. It verifies the live wiki factual gate, generates a real draft
+artifact, and `wiki-access` checks wiki write access with `git push --dry-run`
+without writing.
+
 ## Local policy regression tests
 
 Colombo's event-routing tests read the actual workflow YAML and evaluate its

@@ -2,7 +2,7 @@
 
 ## Validation
 
-Colombo calls the tenant's `validation_endpoint` on FTP login, FTP credential refresh, and every HTTP upload:
+Colombo calls the tenant's `validation_endpoint` on FTP login, credential refresh, and every HTTP upload:
 
 ```http
 POST /tenant-validation
@@ -26,7 +26,7 @@ After CMS validation and a completed local temporary write, Colombo returns:
 HTTP/1.1 202 Accepted
 Content-Type: application/json
 
-{"status":"accepted","assignment_id":"abc-123"}
+{"status":"accepted","assignment_id":"abc-123","operation_id":"<uuid>"}
 ```
 
 S3 and the callback continue asynchronously. Therefore a `202` is not proof of final S3 delivery. The FTP acknowledgement has the same boundary: `226` follows local write and queueing.
@@ -46,10 +46,17 @@ After S3 succeeds, Colombo POSTs any 2xx-accepted callback:
 }
 ```
 
-All CMS requests carry `X-Colombo-API-Key`. FTP callback 4xx invalidates that connection's session. HTTP is stateless. Callback 5xx/network errors do not evict an FTP session but do fail the background operation.
+All CMS requests carry `X-Colombo-API-Key`. A callback 4xx is a terminal dependency denial: the receipt records `dependency_denied`, accepted bytes are quarantined, and an associated live FTP session is invalidated. HTTP operations have no persistent FTP session to invalidate. Callback 5xx/network errors do not evict an FTP session; they schedule bounded retries after delivery and become terminal only when the callback budget is exhausted.
 
-## FTP credential refresh
+## S3 credential refresh
 
-Only the FTP path refreshes S3 credentials. On `ExpiredToken`, `RequestExpired`, or `InvalidToken`, Colombo revalidates the connection's stored validation key and retries S3 once. Refresh denial/error, invalid refreshed data, or a denied/expired retry invalidates that connection. Other S3 errors do not evict it.
+The shared durable upload worker handles both HTTP- and FTP-accepted operations, so credential refresh is not restricted to FTP. On `ExpiredToken`, `RequestExpired`, or `InvalidToken`, Colombo revalidates using the persisted validation key and retries S3 within the five-attempt upload budget.
+
+- A successful refresh with the same assignment replaces the stored credentials and retries S3; an associated live FTP session receives the refreshed session data.
+- A denied refresh, a changed assignment, or a missing validation key is terminal `dependency_denied`; only an associated live FTP session is invalidated.
+- Refresh unavailability is retryable, not terminal.
+- A refreshed credential that is still expired schedules a bounded retry rather than evicting the session.
+
+Other S3 errors do not evict an FTP session.
 
 The master-password support mode creates the same synthetic session as v1 without upload credentials; it is a validation bypass, not a source of usable S3 credentials.

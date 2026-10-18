@@ -62,8 +62,12 @@ make test-db
 cargo +nightly-2026-10-01 llvm-cov clean --workspace
 cargo +nightly-2026-10-01 llvm-cov --locked --all-targets --all-features --branch \
   --no-cfg-coverage --no-cfg-coverage-nightly --json --output-path coverage.json
-python3 .github/ci/check_coverage.py coverage.json
+python3 .clouseau-ci/src/check_coverage.py coverage.json src
 ```
+
+The checker comes from the Clouseau checkout pinned by `backend-ci.yml` at
+`.clouseau-ci`; check out that exact revision before running the command. The
+same checkout is required by the workflow integration tests in `.github/tests`.
 
 Cleaning workspace coverage artifacts preserves dependency caches while ensuring
 that stale executables from an older dependency graph do not enter the report.
