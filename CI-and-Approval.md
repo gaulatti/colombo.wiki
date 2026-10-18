@@ -182,14 +182,23 @@ Colombo's event-routing tests read the actual workflow YAML and evaluate its
 conditions with GitHub's expression library. They cover normal and draft PRs,
 comments, manual modes, failed/cancelled/skipped assessments, and guard-removal
 regressions. The required `Test workflow routing` CI step runs them. With Node.js
-20 or newer:
+20 or newer. First check out the exact reviewed Clouseau release used by this workflow (the consumer test verifies its Git identity):
 
 ```
+git clone --no-checkout https://github.com/gaulatti/clouseau.git .clouseau-ci
+git -C .clouseau-ci checkout --detach bc4f5d2d1c220da9dd719178e3eb95f2ed56721c
 npm ci --prefix .github/tests --ignore-scripts
 npm test --prefix .github/tests
 ```
 
-These checks evaluate routing; they do not execute workflow commands or replace
+The four provider integration tests import the real `requestReview` implementation
+from that exact checkout; only the external HTTP transport and backoff clock are
+fixtures. They prove recovery with identical evidence, bounded token/attempt/delay
+budgets, exhaustion without partial approval, and no retry of complete negative or
+invalid output. CI obtains this public checkout with read-only permissions and no
+persisted credentials. `.clouseau-ci` is excluded from Git and the application image.
+
+These checks evaluate routing and provider recovery; they do not replace
 the real tests, coverage gate, container integration, or hosted metadata run.
 
 ```
