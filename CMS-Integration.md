@@ -18,7 +18,7 @@ An optional `namingPolicy` must itself be valid and requires a nonblank `sequenc
 
 ## HTTP acceptance
 
-`POST /upload` requires multipart field `file` and headers `X-Colombo-Username` and `X-Colombo-Password`. The file/request limit is 100 MiB.
+`POST /upload` requires multipart field `file` and headers `X-Colombo-Username` and `X-Colombo-Password`. The complete multipart request limit is 100 MiB, including multipart headers and boundaries. Oversized requests return HTTP `413` with `{"error":"Upload exceeds the size limit"}`, whether the limit is reached inside the file or in another field. Rejection removes temporary upload bytes and creates no durable operation or receipt. Malformed multipart requests return `400`; temporary file creation, write, or sync failures return `500`.
 
 After CMS validation and a completed local temporary write, Colombo returns:
 
