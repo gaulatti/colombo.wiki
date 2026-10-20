@@ -23,14 +23,16 @@ bounded repair, and the existing merge-to-deployment handoff.
 1. `pull_request` runs contributor code on disposable read-only runners without
    secrets or persisted checkout credentials. CI includes the real pinned shared
    reviewer and Colombo's consumer integration tests.
-2. `pull_request_target` checks out only protected `main`. The read-only AI job
-   reads immutable PR source as data. It waits for this exact PR head's successful
-   `verify` job and every named required step before spending model credit.
-3. Independent Flash and Pro inspectors investigate source, tests, accepted
+2. `pull_request_target` checks out only protected `main` and waits for this
+   exact PR head's successful `verify` job and every named required step. A
+   stamped PR receives signature, source, policy, expiry and score verification
+   without AI credentials or model calls. Invalid stamps hold approval without
+   a paid fallback. An unstamped PR uses the read-only AI route below.
+3. On the unstamped route, independent Flash and Pro inspectors investigate source, tests, accepted
    requirements, history, and closing tickets. They may request bounded additional
    repository source. Neither sees the other's current report. No contributor or
    generated code executes in this context.
-4. A separate grader classifies atomic cited facts. The controller owns arithmetic
+4. On that AI route, a separate grader classifies atomic cited facts. The controller owns arithmetic
    and decisions. It retains the complete source-bound record as
    `clouseau-acceptance-RUN_ID-RUN_ATTEMPT`; the approval job downloads only that
    same trusted run's artifact. It receives no provider credential.
@@ -82,9 +84,12 @@ A finding with `Q >= 70` blocks independently. Unknown causal links retain an
 upper confidence bound of 1, so weak evidence cannot make a potential blocker
 safe. Source counterevidence can close a false allegation. The ledger shows
 factor reasons, immutable source quotes, formulas, scores, required gates, prior
-findings, and dispositions. Large ledgers retain every score and finding in the
-primary comment and link complete evidence pages; all pages must publish before
-approval. Prior blockers cannot disappear through renaming or
+findings, and dispositions. The initial view gives a plain-language decision,
+one conservative scorecard and one entry per causal technical finding, including
+its consequence, blocking score, affected area, evidence and required outcome.
+The full audit remains under **Scoring and evidence** or lossless linked evidence
+pages; all pages must publish before approval. Formatting makes no model calls.
+Prior blockers cannot disappear through renaming or
 a new positive report. Optional verified improvements may earn at most
 `20/blast_radius^2` priority from xG; they never acquire a merge veto.
 
@@ -271,3 +276,23 @@ contract and configuration rather than copied controller files. Clouseau enforce
 coverage rounding/missing data, incomplete AI assessments, stale PR
 revisions, absent or skipped verification steps, maintainer authorization,
 withdrawn reviews, protection drift, auto-merge, and the deployment handoff.
+
+## Required local review for agents
+
+Before creating any PR, agents must run the current shared Clouseau skill using
+their authenticated coding harness, fix its reported findings, and rerun review
+after repairs against the final committed change. The review must pass before
+the agent creates a ready PR. Preserve negative results and follow the shared
+repair bound; unresolved findings stop PR creation.
+
+Publish the passing signed receipt and put its returned marker in the initial
+PR body. The protected CI verifier checks the enrolled public key, matching
+author, exact source/base, reviewer, policy, evidence, expiry and deterministic
+scores. That path has no AI provider credentials and makes no additional AI
+review calls. Invalid receipts hold approval without a paid fallback.
+
+Manual and dependency-bot PRs without a stamp use the independent CI AI reviewer.
+Every contribution still runs the real tests, exact 100% line/branch coverage and
+container checks. Agent setup needs the local harness login; it remains separate
+from CI installation and API credentials. `AGENTS.md` owns the mandatory agent
+rule and `CLAUDE.md` points to it. Never push directly to protected `main`.
