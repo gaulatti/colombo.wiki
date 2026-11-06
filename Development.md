@@ -45,8 +45,8 @@ workers through Make and CI; `RUST_TEST_THREADS` can override it.
 Both Make targets remove the service on exit. `make test-db-stop` removes a
 manually started database. When invoking Cargo directly, `COLOMBO_TEST_DATABASE_URL`
 must select a disposable test database. Unit fixture schemas live only for that
-database's lifetime; runtime and logging integration fixtures also remove their
-own schemas after passing. CI removes its service with the runner.
+database's lifetime; the fixtures do not drop them, so removal happens when Make
+or CI tears down the disposable database. CI removes its service with the runner.
 
 The suite covers real database lookups and migrations, CMS responses, FTP session
 isolation and storage, naming and EXIF metadata, HTTP multipart streaming and

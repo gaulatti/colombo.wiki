@@ -16,7 +16,7 @@ One passive port is needed per simultaneous data transfer.
 
 The multi-stage Dockerfile compiles a native Rust binary and runs it on Alpine with only CA certificates, `curl`, `bash`, and the PostgreSQL client. `tenants-cli` remains installed. PostgreSQL data and S3 objects are external.
 
-Accepted bytes, durable receipts, retry state, and private operation context live in the spool directory selected by `COLOMBO_SPOOL_PATH`. The deploy workflow sets `COLOMBO_SPOOL_PATH=/var/lib/colombo/spool` and mounts the named Docker volume `colombo-spool` at that path, so the spool survives container replacement and host-service restarts. The volume is the durability boundary: without a persistent mount at the configured path, accepted operations are not guaranteed to survive container replacement. When `COLOMBO_SPOOL_PATH` is unset, the application falls back to a spool directory under the system temporary directory, which carries no durability guarantee.
+Accepted bytes, durable receipts, retry state, and private operation context live in the spool directory selected by `COLOMBO_SPOOL_PATH`. The deploy workflow sets `COLOMBO_SPOOL_PATH=/var/lib/colombo/spool` and mounts the named Docker volume `colombo-spool` at that path, so the spool survives container replacement and host-service restarts. The volume is the durability boundary: without a persistent mount at the configured path, accepted operations are not guaranteed to survive container replacement. When `COLOMBO_SPOOL_PATH` is unset or blank, the application falls back to a spool directory under the system temporary directory, which carries no durability guarantee; a missing volume mount does not unset an explicitly configured path.
 
 ## FTPS certificate
 
