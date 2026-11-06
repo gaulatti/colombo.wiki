@@ -15,13 +15,39 @@ Rust format, lint, and documentation checks retain Rust `1.98.0`. Coverage build
 disable the special coverage cfgs so the normal application paths are exercised.
 The Docker integration suite runs against the normal deployable container.
 
+## Jobs on a pull request
+
+`backend-ci.yml` runs these jobs on every PR to `main`:
+
+- `resolve-clouseau` resolves the Clouseau engine once per run (see below).
+- `verify` is the contributor-code job: tests, lint, coverage and container
+  checks. It is a required status check.
+- `assess-intent` reviews the change against the accepted purpose, either by
+  verifying a signed local-review stamp or, for an unstamped PR, through the
+  read-only AI route. It holds credentials no contributor code can reach.
+- `approve-and-merge` is the write gate and the second required status check.
+  It approves an eligible exact revision and arms native auto-merge.
+
+## Engine selection
+
+The workflow does not pin a reviewer digest per release. The isolated
+`resolve-clouseau` job resolves protected `gaulatti/clouseau` main to a full SHA
+and computed digest at the start of the run; every engine job in that run uses
+the same frozen checkout (`.clouseau-ci`). `.github/clouseau.json` authorizes the
+central source (`central_source`: repository and `refs/heads/main`), while signer
+keys, author binding, expiry and revocation stay repository-local. Failed or
+malformed resolution blocks approval with no old-version fallback. The SHA and
+digest are recorded in the run summary and the
+`clouseau-engine-RUN_ID-RUN_ATTEMPT` artifact. `backend-deploy.yml` wiki jobs
+resolve their own engine identity at their own start.
+
 ## One workflow, separate trust contexts
 
 `.github/workflows/backend-ci.yml` owns verification, assessment, native approval,
 bounded repair, and the existing merge-to-deployment handoff.
 
 1. `pull_request` runs contributor code on disposable read-only runners without
-   secrets or persisted checkout credentials. CI includes the real pinned shared
+   secrets or persisted checkout credentials. CI includes the run-frozen shared
    reviewer and Colombo's consumer integration tests.
 2. `pull_request_target` checks out only protected `main` and waits for this
    exact PR head's successful `verify` job and every named required step. A
@@ -146,7 +172,9 @@ A maintainer with write, maintain, or admin permission may comment:
 /approve-intent FULL_HEAD_SHA
 ```
 
-This reruns only the trusted metadata workflow. It cannot waive tests, coverage,
+`FULL_HEAD_SHA` is the PR's current 40-character head. This applies to protected
+review controls (CODEOWNERS, `.github/clouseau.json`, the purpose contract) and
+to owner purpose decisions. It reruns only the trusted metadata workflow. It cannot waive tests, coverage,
 integrity, technical repairs, missing evidence, or incomplete review. A maintainer's
 current-SHA approving review also confirms intent. New head commits invalidate
 confirmation and stale bot approval. The Actions bot cannot approve a PR it
@@ -158,6 +186,30 @@ maintainer to authorize a first-time contributor's initial CI run. The controlle
 never removes that safeguard, sends secrets to fork runners, or writes a fork.
 Pending CI after the bounded wait holds visibly until verification can complete.
 
+## When a gate fails
+
+A failing `verify` or `approve-and-merge` check blocks the merge; there is no
+bypass actor and no admin override. A missing owner confirmation, incomplete
+review, invalid receipt or unresolved technical evidence holds approval without
+a paid fallback. Fix the cause and push a new commit: every new head needs fresh
+CI, fresh review and, for protected controls, a new `/approve-intent` for that
+SHA. Repeating `/approve-intent` for the current head only reruns metadata. Where
+the controller proposes an in-scope repair it makes at most two attempts.
+
+## Automatic merge and code ownership
+
+`.github/clouseau.json` explicitly sets `"merge_mode": "automatic"`, and
+`.github/CODEOWNERS` contains `* @gaulatti`. Owners are read from the protected
+base, never from the PR. Automatic merge is reserved for an author who owns every
+changed path. Any other approved author needs a current-head approval from a
+code owner and a manual merge; write permission alone is not enough. Missing,
+invalid or unreadable ownership never arms automatic merge. CODEOWNERS and
+`merge_mode` are protected review controls, so changing them needs the owner's
+exact-head confirmation (next section). Tests, review, exact coverage and branch
+protection remain mandatory. Note the ruleset does not itself enable GitHub's
+"require review from Code Owners"; the ownership restriction is enforced by the
+approval controller.
+
 ## Required repository settings
 
 An active branch ruleset for `main`, with no bypass actors, must enforce:
@@ -165,6 +217,7 @@ An active branch ruleset for `main`, with no bypass actors, must enforce:
 - required status checks `verify` and native `approve-and-merge`, both attributed
   to the GitHub Actions app;
 - branches up to date before merge;
+- squash as the only allowed merge method;
 - one approving review, with stale approvals dismissed and approval of the most
   recent push required;
 - no force pushes or branch deletion.
@@ -237,11 +290,11 @@ Colombo's event-routing tests read the actual workflow YAML and evaluate its
 conditions with GitHub's expression library. They cover normal and draft PRs,
 comments, manual modes, failed/cancelled/skipped assessments, and guard-removal
 regressions. The required `Test workflow routing` CI step runs them. With Node.js
-20 or newer. First check out the exact reviewed Clouseau release used by this workflow (the consumer test verifies its Git identity):
+20 or newer. First check out the Clouseau revision a CI run selected (see its run summary) into `.clouseau-ci`, and export that SHA as `CLOUSEAU_ENGINE_SHA`; the tests verify the checkout's Git identity against it:
 
 ```
 git clone --no-checkout https://github.com/gaulatti/clouseau.git .clouseau-ci
-git -C .clouseau-ci checkout --detach b60ac157aaf4989e984e9f0694374212babb2c60
+git -C .clouseau-ci checkout --detach "$CLOUSEAU_ENGINE_SHA"
 npm ci --prefix .github/tests --ignore-scripts
 npm test --prefix .github/tests
 ```
@@ -266,7 +319,7 @@ These checks evaluate routing and provider recovery; they do not replace
 the real tests, coverage gate, container integration, or hosted metadata run.
 
 ```
-# In a checkout of the exact public Clouseau revision pinned by backend-ci.yml:
+# In a checkout of the Clouseau revision selected by the CI run:
 ./scripts/verify-coverage
 ```
 
