@@ -1,5 +1,7 @@
 # Architecture
 
+Colombo carries a picture from a camera to a newsroom CMS. Its central promise: once the camera is told a picture was sent, that picture survives a restart of Colombo.
+
 ## Runtime
 
 Colombo v2 is one Tokio process with these modules:
@@ -41,9 +43,12 @@ The upload scheduler checks only pending operations for due retries each second.
 
 ## Failure behavior
 
+S3 delivery and the CMS callback each have a budget of five attempts. The S3 key and callback payload stay the same across attempts, and per-operation file locks stop two processes from working on the same picture.
+
 - S3 `ExpiredToken`, `RequestExpired`, or `InvalidToken`: the shared durable worker revalidates using the persisted validation key and retries S3 within the five-attempt upload budget. This applies to both HTTP- and FTP-accepted operations.
 - S3 denial or a denied refresh (including a changed assignment): terminal `dependency_denied`; only an associated live FTP session is invalidated, since HTTP has no persistent session.
 - Refresh unavailability: retryable, not terminal.
+- Refreshed credentials that are still expired: a bounded retry; the session is kept.
 - Callback 4xx: terminal `dependency_denied`; the FTP session is invalidated when one is associated with the operation.
 - Callback 5xx/network failures: bounded retries after delivery; terminal only when the callback budget is exhausted.
 - Other background failures: record/log the failure after the client has already received `226` or `202`.
@@ -51,7 +56,7 @@ The upload scheduler checks only pending operations for due retries each second.
 
 ## Persistence
 
-Tenant registration is persisted in PostgreSQL. Upload operations, retry budgets, delivery state, and private context are persisted in the spool directory selected by `COLOMBO_SPOOL_PATH` so workers can recover after a process restart. Compose and the deploy workflow set that path to `/var/lib/colombo/spool` and mount the named Docker volume `colombo-spool` there, so the spool survives container replacement. When `COLOMBO_SPOOL_PATH` is unset or blank, the application falls back to a `colombo-spool` directory under the system temporary directory, which carries no durability guarantee; the spool path is configuration, and a missing volume mount does not change an explicitly configured path. Confirmed receipts remain for seven days; failed receipts and quarantined bytes for 30 days; expired receipt tombstones for another 30 days. FTP session handles remain in memory. Amazon S3 remains the destination object store.
+Tenant registration is persisted in PostgreSQL. Upload operations, retry budgets, delivery state, and private context are persisted in the spool directory selected by `COLOMBO_SPOOL_PATH` so workers can recover after a process restart. Compose and the deploy workflow set that path to `/var/lib/colombo/spool` and mount the named Docker volume `colombo-spool` there, so the spool survives container replacement. When `COLOMBO_SPOOL_PATH` is unset or blank, the application falls back to a `colombo-spool` directory under the system temporary directory, which carries no durability guarantee; the spool path is configuration, and a missing volume mount does not change an explicitly configured path. Confirmed receipts remain for seven days; failed receipts and quarantined bytes for 30 days; expired receipt tombstones for another 30 days. Operators may remove an expired operation directory and its matching quarantine file earlier, but must not edit live entries. FTP session handles remain in memory. Amazon S3 remains the destination object store.
 
 ## Observability
 
@@ -63,4 +68,4 @@ Spool operation counts, oldest ages, and queue depth gauges refresh once per min
 
 ## Runtime profile
 
-The migration benchmark used identical one-CPU, 512 MiB Docker limits and empty-schema startup for both implementations. Three-run medians were 18.5 MB versus 148.5 MB for the runtime image, 255 ms versus 9.94 s to become healthy, and 1.281 MiB versus 235.6 MiB at idle for Rust v2 versus Java v1. Rust handled 18.41 times the HTTP root throughput and 4.23 times the FTP connection churn. These figures measure listener/runtime overhead rather than external CMS or S3 latency.
+The migration benchmark used identical one-CPU, 512 MiB Docker limits and empty-schema startup for both implementations. Three-run medians were 18.5 MB versus 148.5 MB for the runtime image, 255 ms versus 9.94 s to become healthy, and 1.281 MiB versus 235.6 MiB at idle for Rust v2 versus Java v1. Rust handled 18.41 times the HTTP root throughput and 4.23 times the FTP connection churn. See [the method and full results](https://github.com/gaulatti/colombo/blob/main/benchmarks/RESULTS.md). These figures measure listener/runtime overhead rather than external CMS or S3 latency.

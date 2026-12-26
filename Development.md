@@ -21,13 +21,40 @@ The integration script generates a disposable self-signed FTPS certificate, appl
 
 The local Compose stack includes dependency containers only for development. The deployable Colombo application is still one process in one container.
 
+## Send a test picture
+
+The Compose stack includes a stand-in CMS and S3. Start it, then register a test newsroom that points at the stand-in:
+
+```bash
+docker compose up --build --wait
+```
+
+```bash
+docker compose exec postgres psql -U colombo -d colombo -c "INSERT INTO tenants (name, ftp_username, api_key, validation_endpoint, photo_endpoint) VALUES ('Test newsroom', 'photographer', 'tenant-api-key', 'http://mocks:18080/validate', 'http://mocks:18080/photo')"
+```
+
+Send a picture as a camera would, over passive FTP:
+
+```bash
+curl -T photo.jpg --user photographer:secret ftp://127.0.0.1:2121/
+```
+
+Then ask the stand-in CMS what it received:
+
+```bash
+docker compose exec mocks wget -qO- http://127.0.0.1:18080/state
+```
+
+The picture appears under `callbacks` with its assignment. The key `naming` instead of `secret` also shows CMS-controlled file naming. `docker compose down -v` removes everything.
+
 ## Project layout
 
 ```text
 src/
   config.rs  cms.rs  db.rs  domain.rs  ftp.rs
-  http.rs    metrics.rs  naming.rs  upload.rs
-  lib.rs     main.rs
+  http.rs    metrics.rs  naming.rs  spool.rs
+  upload.rs  lib.rs      main.rs
+  mcp/
 migrations/0001_init.sql
 tests/e2e.sh
 tests/mock_services.py

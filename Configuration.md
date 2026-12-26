@@ -51,6 +51,17 @@ under the same spool root.
 | `COLOMBO_METRICS_TOKEN` | unset | Enables authenticated Prometheus exposition; if set it must be at least 16 characters |
 | `COLOMBO_BUILD_VERSION` | `development` | Build identity metric label; deployment supplies the Git SHA |
 
+## HTTP routes
+
+| Route | Access |
+| --- | --- |
+| `POST /upload`, `GET /uploads/{operation_id}` | Newsroom username and key; see [HTTP upload](HTTP-Upload) |
+| `GET /actuator/health` | Public; checks PostgreSQL |
+| `GET /actuator/prometheus` | `Authorization: Bearer $COLOMBO_METRICS_TOKEN` |
+| `/mcp` and its sign-in routes | See [MCP](MCP), which also lists its environment variables |
+
+`GET /` redirects; unknown routes return `401`.
+
 If the metrics token is absent, `/actuator/prometheus` always returns `401`. Health remains public and does not disclose details.
 
 The tenant administration CLI displays stored API keys only as `[configured]`
@@ -64,6 +75,6 @@ operator must capture the newly generated value.
 | `COLOMBO_FTPS_CERTIFICATE_PATH` | unset | PEM certificate/full chain |
 | `COLOMBO_FTPS_PRIVATE_KEY_PATH` | unset | PEM private key |
 
-Both paths must be set together. Their presence adds explicit FTPS (`AUTH TLS`) on the ordinary FTP port; plaintext FTP remains available for compatibility. Mount certificates read-only. For `colombo.gaulatti.com`, use a host-managed Let's Encrypt DNS-01 certificate and mount `/etc/letsencrypt` read-only so renewal does not bake certificate material into the image.
+Both paths must be set together. Their presence adds explicit FTPS (`AUTH TLS`) on the ordinary FTP port; plaintext FTP remains available for compatibility. Mount certificates read-only. A host-managed Let's Encrypt certificate works well: mount `/etc/letsencrypt` read-only so renewal does not bake certificate material into the image. See [Deployment](Deployment#ftps-certificate).
 
 `AWS_ENDPOINT_URL_S3` is an AWS SDK-standard override used by local integration tests. Production does not set it and uses Amazon S3.

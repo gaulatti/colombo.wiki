@@ -1,26 +1,30 @@
-# Colombo Wiki
+# Colombo
 
-Colombo is a multi-tenant upload gateway implemented as one Rust process and one deployable container. The process owns an HTTP listener and a persistent FTP/explicit-FTPS listener, validates tenant credentials through the tenant CMS, writes with short-lived credentials to Amazon S3, and posts completion callbacks.
+Colombo lets photographers send pictures straight from the camera to their newsroom's CMS. The camera signs in over FTP with a key from the CMS; Colombo stores each picture safely, delivers it to the newsroom's storage, and tells the CMS which assignment it belongs to.
 
-The Java v1 source remains available on `archive/v1-java`.
+It works with any CMS that implements the [CMS contract](CMS-Integration).
 
-| Page | Contents |
-| --- | --- |
-| [Architecture](Architecture) | Process structure, acknowledgement boundary, upload flow |
-| [Configuration](Configuration) | Environment contract, durable spool, FTPS, metrics |
-| [Development](Development) | Rust and Docker workflows, verification |
-| [Deployment](Deployment) | On-premises container, ports, spool volume, certificate mount, CI/CD |
-| [Tenant Management](Tenant-Management) | PostgreSQL schema and tenant CLI |
-| [CMS Integration](CMS-Integration) | Validation, naming policy, callbacks, refresh behavior |
+## I'm a photographer
 
-Quick start:
+- [Camera setup](Camera-Setup): what to enter in the camera, what "sent" means, and what to check when it fails
 
-```bash
-cp .env.example .env
-docker compose up --build --wait
-docker compose exec colombo tenants-cli
-```
+## I'm connecting a newsroom
 
-Host defaults are HTTP `8080`, FTP/explicit FTPS `2121`, and passive FTP `60000-60100`. The local Compose stack publishes passive ports `60000-60010`; Colombo is intentionally a persistent on-premises service, because FTP control and passive data connections require a continuously reachable listener.
+- [CMS contract](CMS-Integration): the requests your CMS must answer
+- [CMS recipes](CMS-Recipes): how to build them, with WordPress and standalone examples
+- [Tenant management](Tenant-Management): register a newsroom and its username
+- [HTTP upload](HTTP-Upload): send pictures from an app and follow their delivery
 
-Accepted bytes, receipts, and retry state live in the spool selected by `COLOMBO_SPOOL_PATH`. Compose and the deploy workflow set it to `/var/lib/colombo/spool` and mount the named Docker volume `colombo-spool` there; when the variable is unset the application falls back to a directory under the system temporary directory, which carries no durability guarantee. See [Configuration](Configuration) and [Deployment](Deployment).
+## I run the server
+
+- [Deployment](Deployment): network, storage volume, certificates, releases
+- [Configuration](Configuration): environment variables, health, and metrics
+- [MCP](MCP): read-only access for AI clients
+
+## I work on Colombo
+
+- [Architecture](Architecture): how a picture moves through the process, failures, and retention
+- [Development](Development): run it locally, send a test picture, run the tests
+- [CI and approval](CI-and-Approval): review, merge, and wiki automation
+
+The previous Java version is on the [`archive/v1-java`](https://github.com/gaulatti/colombo/tree/archive/v1-java) branch.

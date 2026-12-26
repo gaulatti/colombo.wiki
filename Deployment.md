@@ -20,7 +20,7 @@ Accepted bytes, durable receipts, retry state, and private operation context liv
 
 ## FTPS certificate
 
-For `colombo.gaulatti.com`:
+FTPS is optional and off until configured. To turn it on with Let's Encrypt:
 
 1. Issue a Let's Encrypt certificate on the host using DNS-01.
 2. Renew it on the host with the same DNS provider integration.
