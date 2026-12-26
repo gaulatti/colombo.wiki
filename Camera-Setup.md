@@ -30,10 +30,6 @@ When the camera reports a successful transfer, the picture is saved on Colombo's
 
 Retries are limited. If a picture shows as sent but never appears, ask your newsroom to check it, and keep the card until your pictures are in the CMS.
 
-## When several cameras share a server
-
-Give each camera its own file name prefix. If two cameras send files with the same name at exactly the same moment, those pictures can be mixed up.
-
 ## If it doesn't work
 
 | What you see | Check |
